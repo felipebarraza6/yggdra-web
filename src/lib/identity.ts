@@ -4,11 +4,11 @@ export const brand = {
   name: "YARQ",
   short: "YARQ",
   tagline: "Infraestructura digital para construir el futuro",
-  headline: "Digitalizamos lo esencial para construir un futuro mejor",
+  headline: "Damos estructura al ∅",
   lede:
-    "En YARQ creamos tecnología aplicada al mundo real: plataformas, automatización e inteligencia artificial sobre una base compartida para modernizar la operación diaria de organizaciones, comunidades y ciudades.",
+    "Arquitectura de software para procesos críticos. Rápidos de construir, sólidos para escalar.",
   support:
-    "De la arquitectura de datos a la automatización con IA: todo lo necesario para digitalizar operaciones críticas con continuidad real.",
+    "De la arquitectura de datos a la operación diaria: todo lo necesario para digitalizar procesos críticos con continuidad real.",
 };
 
 export type Pillar = {
@@ -198,7 +198,7 @@ export const aboutArchitecture = {
     },
     {
       label: "Cómo operamos",
-      value: "Unimos diseño de producto, arquitectura de datos, automatización con IA e infraestructura propia bajo el mismo techo.",
+      value: "Unimos diseño de producto, arquitectura de datos, automatización e infraestructura propia bajo el mismo techo.",
     },
     {
       label: "Por qué importa",
@@ -377,8 +377,8 @@ export const services: ServiceBay[] = [
     id: "automatizacion",
     code: "06 · AUTOMATIZACIÓN",
     icon: "agents",
-    title: "Automatización e IA",
-    body: "Flujos y agentes de IA integrados a la operación diaria, con permisos acotados y registro de cada acción.",
+    title: "Automatización",
+    body: "Flujos que quitan trabajo repetitivo de la operación diaria, con permisos acotados y registro de cada acción.",
   },
 ];
 

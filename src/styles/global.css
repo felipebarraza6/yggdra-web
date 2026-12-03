@@ -86,8 +86,9 @@ body {
 .lab-aurora {
   position: absolute;
   border-radius: 50%;
-  filter: blur(74px);
+  /* Sin filter: blur(74px): los radial-gradient ya se funden a transparent sin saturar la GPU */
   will-change: transform;
+  contain: strict;
 }
 
 .lab-aurora--a {
@@ -104,7 +105,7 @@ body {
   height: min(60vw, 600px);
   top: 2%;
   right: -14%;
-  background: radial-gradient(circle, rgba(124, 58, 237, 0.22) 0%, rgba(56, 189, 248, 0.13) 48%, transparent 74%);
+  background: radial-gradient(circle, rgba(14, 165, 233, 0.22) 0%, rgba(56, 189, 248, 0.13) 48%, transparent 74%);
   animation: lab-float-b 20s ease-in-out infinite alternate;
 }
 
@@ -113,7 +114,7 @@ body {
   height: min(52vw, 540px);
   bottom: -20%;
   left: 18%;
-  background: radial-gradient(circle, rgba(14, 165, 183, 0.2) 0%, rgba(99, 102, 241, 0.12) 52%, transparent 72%);
+  background: radial-gradient(circle, rgba(14, 165, 233, 0.2) 0%, rgba(56, 189, 248, 0.12) 52%, transparent 72%);
   animation: lab-float-c 24s ease-in-out infinite alternate;
 }
 
@@ -122,7 +123,7 @@ body {
   height: min(42vw, 440px);
   top: 34%;
   left: 42%;
-  background: radial-gradient(circle, rgba(15, 23, 42, 0.08) 0%, rgba(124, 58, 237, 0.09) 50%, transparent 72%);
+  background: radial-gradient(circle, rgba(15, 23, 42, 0.08) 0%, rgba(14, 165, 233, 0.09) 50%, transparent 72%);
   animation: lab-float-b 18s ease-in-out 2s infinite alternate-reverse;
 }
 
@@ -253,7 +254,7 @@ summary:focus-visible,
     radial-gradient(
       340px circle at var(--mx, 50%) var(--my, 50%),
       rgba(6, 182, 212, 0.26) 0%,
-      rgba(124, 58, 237, 0.16) 36%,
+      rgba(14, 165, 233, 0.16) 36%,
       rgba(7, 11, 22, 0.96) 74%
     ),
     radial-gradient(circle at 1px 1px, rgba(56, 189, 248, 0.18) 1px, transparent 0),
@@ -279,7 +280,7 @@ summary:focus-visible,
   transform: translateY(-4px);
   border-color: rgba(56, 189, 248, 0.48);
   box-shadow:
-    0 0 0 1px rgba(124, 58, 237, 0.24) inset,
+    0 0 0 1px rgba(14, 165, 233, 0.24) inset,
     0 24px 52px -14px rgba(6, 10, 20, 0.48),
     0 0 28px -8px rgba(6, 182, 212, 0.35);
   color: #f8fafc;
@@ -336,7 +337,7 @@ summary:focus-visible,
 
 .glass--interactive:hover .service-bay__icon {
   color: #f8fafc;
-  background: linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(124, 58, 237, 0.24));
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(14, 165, 233, 0.24));
   border-color: rgba(56, 189, 248, 0.55);
   box-shadow: 0 0 22px -6px rgba(6, 182, 212, 0.65);
 }
@@ -495,17 +496,35 @@ summary:focus-visible,
 .hero--sea {
   min-height: 100vh;
   min-height: 100svh;
-  padding: clamp(3.4rem, 7.5vh, 5.2rem) 0 clamp(6.5rem, 12vh, 9rem);
+  padding: clamp(2.1rem, 4.8vh, 3.4rem) 0 clamp(6.5rem, 12vh, 9rem);
   align-items: flex-start;
+}
+
+/* Vacío: la nave viva de la exploración siempre al frente.
+   Nada del HUD, el botón EXPLORAR ni el velo debe quedar por encima de ella.
+   El compose crea el stacking context que contiene la nave; hay que subirlo
+   por sobre el HUD (5), el botón (24) y el velo (40). */
+.hero--sea.is-clean-mode .hero-compose--sea {
+  z-index: 60;
+}
+
+.hero--sea.is-clean-mode .yarq-3d {
+  z-index: 80;
+}
+
+/* En Vacío no se muestra el CTA de exploración: el acceso queda en Interfaz y Datos */
+.hero--sea.is-clean-mode .hero-drone-cta {
+  display: none;
 }
 
 /* Dron autónomo flotante en la base del hero para descender a la arquitectura */
 .hero-drone-cta {
   position: absolute;
   left: 50%;
-  bottom: clamp(1.2rem, 3.2vh, 2.2rem);
+  bottom: max(clamp(1.2rem, 3.2vh, 2.2rem), calc(env(safe-area-inset-bottom, 0px) + 0.75rem));
   transform: translateX(-50%);
-  z-index: 6;
+  /* Por encima de los paneles del HUD: la nave nunca debe quedar tapada */
+  z-index: 24;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
@@ -537,6 +556,20 @@ summary:focus-visible,
   color: #e0f2fe;
 }
 
+.hero-drone-cta:hover .hero-drone__ship,
+.hero--sea.is-full-reality .hero-drone__ship {
+  fill: #e0f2fe;
+}
+
+.hero-drone-cta:hover .hero-drone__ring,
+.hero--sea.is-full-reality .hero-drone__ring {
+  stroke-opacity: 0.9;
+}
+
+.hero--sea.is-full-reality .hero-drone__nav {
+  fill: #7dd3fc;
+}
+
 .hero-drone__beam {
   position: absolute;
   bottom: -18px;
@@ -550,9 +583,145 @@ summary:focus-visible,
 }
 
 .hero-drone__svg {
-  width: 54px;
-  height: 30px;
+  width: 56px;
+  height: 52px;
+  margin-top: -0.4rem;
+  margin-bottom: -0.3rem;
   display: block;
+  overflow: visible;
+}
+
+/* Y del CTA: silueta de la nave del logo, en material plano de plataforma
+   (tinta profunda sobre vidrio claro; hielo blanco en hover y en modo Interfaz) */
+.hero-drone__ship {
+  fill: #0c4a6e;
+  transition: fill 0.25s ease;
+}
+
+.hero-drone__ring {
+  stroke: #38bdf8;
+  stroke-opacity: 0.55;
+  transition: stroke-opacity 0.25s ease;
+}
+
+.hero-drone__cabin {
+  stroke: #38bdf8;
+}
+
+.hero-drone__nav {
+  fill: #0ea5e9;
+}
+
+.hero-drone__plume {
+  fill: #38bdf8;
+  opacity: 0.72;
+  transform-origin: 29.6px 47px;
+  animation: y-plume-idle 1.4s ease-in-out infinite;
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+
+.hero-drone-cta:hover .hero-drone__plume {
+  transform: scaleY(1.38);
+}
+
+.hero-drone-cta.is-launching {
+  pointer-events: none;
+  animation: y-ship-launch 0.86s cubic-bezier(0.32, 0, 0.2, 1) forwards;
+}
+
+.hero-drone-cta.is-launching .hero-drone__plume {
+  animation: none;
+  transform: scale(1.45, 2.2);
+}
+
+.hero-drone-cta.is-launching .hero-drone__beam {
+  height: 64px;
+  opacity: 0.95;
+  transition: height 0.3s ease, opacity 0.3s ease;
+}
+
+/* Despegue de la nave sobre la sección siguiente: la original se oculta y un
+   clon fijo vuela por encima de todo (sin quedar tapada por divs ni paneles). */
+.hero-drone-cta.is-hidden-launch {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hero-drone-cta--ghost {
+  position: fixed;
+  bottom: auto;
+  margin: 0;
+  z-index: 120;
+  pointer-events: none;
+  animation: none;
+  transform: translateX(-50%);
+  will-change: transform, opacity;
+}
+
+.hero-drone-cta--ghost.is-launching {
+  animation: y-ship-dive 1.25s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* La nave se mantiene al frente mientras el sitio se sumerge: sube un poco,
+   acompaña el scroll y recién al final se hunde y se desvanece. */
+@keyframes y-ship-dive {
+  0% {
+    transform: translateX(-50%) translateY(0) scale(1);
+    opacity: 1;
+  }
+  20% {
+    transform: translateX(-50%) translateY(-12px) scale(1.07);
+    opacity: 1;
+  }
+  70% {
+    transform: translateX(-50%) translateY(6px) scale(1.02);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(-50%) translateY(10vh) scale(0.88);
+    opacity: 0;
+  }
+}
+
+.hero-dive-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(60% 50% at 50% 85%, rgba(56, 189, 248, 0.22) 0%, rgba(2, 6, 23, 0.36) 100%);
+  /* Animar solo opacity (GPU) en lugar de backdrop-filter */
+  transition: opacity 0.36s ease;
+}
+
+.hero-dive-veil.is-active {
+  opacity: 1;
+}
+
+@keyframes y-plume-idle {
+  0%, 100% {
+    transform: scaleY(0.88);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scaleY(1.18);
+    opacity: 1;
+  }
+}
+
+@keyframes y-ship-launch {
+  0% {
+    transform: translate(-50%, 0) scale(1);
+    opacity: 1;
+  }
+  26% {
+    transform: translate(-50%, -14px) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, 190px) scale(0.86);
+    opacity: 0;
+  }
 }
 
 .hero-drone__label {
@@ -574,24 +743,32 @@ summary:focus-visible,
 }
 
 .hero-compose--sea {
-  gap: 0.75rem;
-  padding-top: clamp(0.25rem, 1.5vh, 1rem);
+  gap: 0.85rem;
+  padding-top: clamp(3.4rem, 13vh, 7.2rem);
+  transition: padding-top 0.55s var(--ease-out);
 }
 
-/* Contenedor limpio con protección de legibilidad frente al portal oscuro */
+.hero--sea.is-engineer-mode .hero-compose--sea {
+  padding-top: clamp(1rem, 3.5vh, 2.2rem);
+}
+
+/* Contenedor limpio con protección de legibilidad frente al portal oscuro y al cielo espacial */
 .hero-stage-copy {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.85rem;
+  gap: 0.88rem;
 }
 
 .hero-copy-stack {
   position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
+  padding: 0.35rem 1.25rem 0.55rem;
+  border-radius: 28px;
 }
 
 .hero-copy-base,
@@ -599,7 +776,7 @@ summary:focus-visible,
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.85rem;
+  gap: 0.62rem;
 }
 
 .hero-copy-dark-lens {
@@ -637,12 +814,12 @@ summary:focus-visible,
 
 .hero--sea .hero-headline {
   font-family: var(--font-display);
-  font-size: clamp(2.15rem, 4.4vw, 3.35rem);
+  font-size: clamp(2.2rem, 4.15vw, 3.35rem);
   line-height: 1.06;
-  letter-spacing: -0.034em;
+  letter-spacing: -0.036em;
   color: #060b16;
   font-weight: 700;
-  max-width: 19ch;
+  max-width: 21ch;
   text-wrap: balance;
 }
 
@@ -650,18 +827,19 @@ summary:focus-visible,
   font-family: var(--font-body);
   color: #1e293b;
   font-weight: 500;
-  font-size: clamp(0.98rem, 1.35vw, 1.08rem);
-  line-height: 1.62;
-  max-width: 60ch;
-  text-wrap: pretty;
+  font-size: clamp(0.96rem, 1.22vw, 1.1rem);
+  line-height: 1.48;
+  letter-spacing: -0.006em;
+  max-width: 54ch;
+  text-wrap: balance;
 }
 
 .hero--sea .hero-tagline,
 .hero--sea .hero-headline,
 .hero--sea .lede {
   text-shadow:
-    0 1px 10px rgba(243, 247, 251, 0.96),
-    0 0 22px rgba(243, 247, 251, 0.85);
+    0 1px 12px rgba(245, 248, 251, 0.98),
+    0 0 28px rgba(245, 248, 251, 0.92);
   transition: color 0.55s ease, text-shadow 0.55s ease;
 }
 
@@ -687,23 +865,886 @@ summary:focus-visible,
   color: #e0f2fe;
 }
 
+/* Base del hero: selector de vista siempre visible + pista de modo Datos */
+.hero-eco-hud {
+  position: absolute;
+  left: clamp(1rem, 2.8vw, 2.4rem);
+  right: clamp(1rem, 2.8vw, 2.4rem);
+  bottom: clamp(1.1rem, 3vh, 2.1rem);
+  z-index: 5;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  pointer-events: none;
+}
+
+/* Selector de vista: Vacío · Interfaz · Datos (compacto, sobrio, sin ornamento) */
+.mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.58);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  pointer-events: auto;
+  transition: background 0.35s ease, border-color 0.35s ease;
+}
+
+.mode-toggle__btn {
+  padding: 0.34rem 0.74rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(15, 23, 42, 0.56);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.mode-toggle__btn:hover {
+  color: #0f172a;
+}
+
+.mode-toggle__btn:focus-visible {
+  outline: 1.5px solid #0284c7;
+  outline-offset: 1px;
+}
+
+.mode-toggle__btn.is-active {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.hero--sea.is-full-reality .mode-toggle {
+  background: rgba(8, 16, 32, 0.52);
+  border-color: rgba(186, 230, 253, 0.2);
+}
+
+.hero--sea.is-full-reality .mode-toggle__btn {
+  color: rgba(226, 232, 240, 0.6);
+}
+
+.hero--sea.is-full-reality .mode-toggle__btn:hover {
+  color: #ffffff;
+}
+
+.hero--sea.is-full-reality .mode-toggle__btn.is-active {
+  background: rgba(224, 242, 254, 0.94);
+  color: #0b1220;
+}
+
+.eco-panel {
+  position: relative;
+  pointer-events: none;
+  width: min(336px, 33vw);
+  padding: 1rem 1.05rem 0.92rem;
+  /* Card orgánica: esquinas amplias y asimétricas, como una piedra pulida */
+  border-radius: 36px 20px 42px 18px;
+  background:
+    radial-gradient(110% 80% at 0% 0%, rgba(56, 189, 248, 0.14) 0%, transparent 58%),
+    radial-gradient(90% 80% at 100% 100%, rgba(52, 211, 153, 0.09) 0%, transparent 56%),
+    linear-gradient(160deg, rgba(14, 28, 52, 0.7) 0%, rgba(6, 14, 30, 0.84) 100%);
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  box-shadow:
+    0 22px 40px -18px rgba(2, 6, 23, 0.6),
+    inset 0 1px 0 rgba(224, 242, 254, 0.24);
+  backdrop-filter: blur(24px) saturate(1.6);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.62rem;
+  transition: background 0.35s ease, border-color 0.35s ease, color 0.35s ease, box-shadow 0.35s ease;
+}
+
+/* Card interior: marco suave que aloja el contenido, con el mismo radio orgánico anidado */
+.eco-panel::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 30px 14px 36px 12px;
+  border: 1px solid rgba(186, 230, 253, 0.08);
+  background: linear-gradient(180deg, rgba(186, 230, 253, 0.04) 0%, rgba(186, 230, 253, 0) 40%);
+  pointer-events: none;
+}
+
+.eco-panel::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 28px;
+  right: 28px;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(52, 211, 153, 0) 0%, rgba(52, 211, 153, 0.75) 50%, rgba(56, 189, 248, 0) 100%);
+  pointer-events: none;
+}
+
+.eco-panel > * {
+  position: relative;
+  z-index: 1;
+}
+
+.hero--sea.is-full-reality .eco-panel,
+.hero--sea.is-engineer-mode .eco-panel {
+  pointer-events: auto;
+}
+
+.hero--sea.is-engineer-mode .eco-panel {
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgba(2, 132, 199, 0.08) 0%, transparent 58%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.94) 0%, rgba(241, 245, 249, 0.88) 100%);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow:
+    0 18px 36px -18px rgba(15, 23, 42, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  color: #0f172a;
+}
+
+.hero--sea.is-engineer-mode .eco-panel::before {
+  border-color: rgba(2, 132, 199, 0.12);
+  background: linear-gradient(180deg, rgba(2, 132, 199, 0.05) 0%, rgba(2, 132, 199, 0) 40%);
+}
+
+.hero--sea.is-engineer-mode .eco-panel::after {
+  background: linear-gradient(90deg, rgba(2, 132, 199, 0) 0%, rgba(2, 132, 199, 0.7) 50%, rgba(56, 189, 248, 0) 100%);
+}
+
+.eco-panel__head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: rgba(224, 242, 254, 0.92);
+}
+
+.hero--sea.is-engineer-mode .eco-panel__head {
+  color: #0369a1;
+}
+
+.eco-panel__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.9);
+  animation: eco-pulse 2.2s ease-in-out infinite;
+}
+
+.hero--sea.is-engineer-mode .eco-panel__dot {
+  background: #0284c7;
+  box-shadow: 0 0 8px rgba(2, 132, 199, 0.6);
+}
+
+@keyframes eco-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+.eco-panel__badge,
+.eco-panel__latency {
+  margin-left: auto;
+  white-space: nowrap;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.54rem;
+  letter-spacing: 0.1em;
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  color: #6ee7b7;
+}
+
+.eco-panel__latency {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.36);
+  color: #7dd3fc;
+}
+
+.hero--sea.is-engineer-mode .eco-panel__badge,
+.hero--sea.is-engineer-mode .eco-panel__latency {
+  background: rgba(2, 132, 199, 0.08);
+  border-color: rgba(2, 132, 199, 0.3);
+  color: #0369a1;
+}
+
+.eco-panel__exit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  background: rgba(2, 10, 26, 0.38);
+  color: rgba(203, 213, 225, 0.88);
+  font-size: 0.78rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.eco-panel__exit:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #ffffff;
+}
+
+.hero--sea.is-engineer-mode .eco-panel__exit {
+  background: rgba(255, 255, 255, 0.7);
+  color: #475569;
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
+.hero--sea.is-engineer-mode .eco-panel__exit:hover {
+  background: rgba(2, 132, 199, 0.12);
+  color: #0f172a;
+}
+
+
+/* ─── Análisis en vivo (solo modo Data, al clic) + Detalle Interfaz + Menú Dron ─── */
+.hero-eco-hud [hidden] {
+  display: none !important;
+}
+
+.eco-panel--analysis,
+.eco-panel--data-hint {
+  display: none;
+}
+
+.hero--sea.is-engineer-mode .eco-panel--iface-detail {
+  display: none;
+}
+
+.hero--sea.is-engineer-mode .eco-panel--data-hint.is-visible {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  order: -1;
+  width: auto;
+  max-width: none;
+  padding: 0.2rem 0.4rem;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(15, 23, 42, 0.52);
+  pointer-events: none;
+}
+
+.hero--sea.is-engineer-mode .eco-panel--data-hint::before,
+.hero--sea.is-engineer-mode .eco-panel--data-hint::after {
+  display: none;
+}
+
+/* En Datos el titular y el subtítulo se ocultan para que las lecturas respiren */
+.hero--sea .hero-copy-stack {
+  transition: opacity 0.5s ease, filter 0.5s ease;
+}
+
+.hero--sea.is-engineer-mode .hero-copy-stack {
+  opacity: 0;
+  filter: blur(6px);
+  pointer-events: none;
+  user-select: none;
+}
+
+.node-popover[hidden] {
+  display: none !important;
+}
+
+.node-popover,
+.hero--sea.is-engineer-mode .eco-panel.node-popover {
+  position: absolute;
+  z-index: 18;
+  width: min(335px, 88vw);
+  pointer-events: auto;
+  will-change: transform, opacity;
+}
+
+.node-popover.is-expanding {
+  animation: node-expand 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes node-expand {
+  from {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.hero--sea.is-engineer-mode .eco-panel--analysis.is-open {
+  display: flex;
+  gap: 0.55rem;
+}
+
+@keyframes eco-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.an-probe__rate {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 0.58rem;
+  color: #0369a1;
+  background: rgba(2, 132, 199, 0.08);
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+}
+
+/* Detalle glasslight expandido sobre la etiqueta en modo Interfaz: card orgánica tipo guijarro */
+.eco-panel--iface-detail {
+  width: min(325px, 88vw);
+  gap: 0.72rem;
+  padding: 1.02rem 1.12rem 0.98rem;
+  border: 0;
+  border-radius: 46px 20px 38px 16px;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(var(--if-col, 125, 211, 252), 0.16) 0%, transparent 60%),
+    linear-gradient(165deg, rgba(14, 28, 52, 0.72) 0%, rgba(6, 14, 30, 0.9) 100%);
+  box-shadow: 0 26px 44px -22px rgba(2, 6, 23, 0.7);
+}
+
+/* Sin marcos internos ni filetes: una sola superficie con piezas rellenas */
+.eco-panel--iface-detail::before,
+.eco-panel--iface-detail::after {
+  display: none;
+}
+
+.eco-panel--iface-detail .eco-panel__badge,
+.eco-panel--iface-detail .eco-panel__exit {
+  border: 0;
+}
+
+.eco-panel--iface-detail .eco-panel__badge {
+  background: rgba(var(--if-col, 125, 211, 252), 0.16);
+  color: rgb(var(--if-col, 125, 211, 252));
+}
+
+.if-main {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.78rem 0.92rem 0.74rem;
+  border-radius: 30px 13px 26px 11px;
+  background: linear-gradient(150deg, rgba(var(--if-col, 125, 211, 252), 0.2) 0%, rgba(255, 255, 255, 0.03) 72%);
+}
+
+/* Halo orgánico del color del nodo detrás del valor (no es un círculo perfecto) */
+.if-main::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  right: -34px;
+  top: -44px;
+  width: 150px;
+  height: 130px;
+  border-radius: 58% 42% 53% 47% / 46% 56% 44% 54%;
+  background: radial-gradient(circle at 40% 40%, rgba(var(--if-col, 125, 211, 252), 0.42) 0%, transparent 70%);
+  filter: blur(6px);
+  pointer-events: none;
+  animation: if-halo 7s ease-in-out infinite alternate;
+}
+
+@keyframes if-halo {
+  from { transform: translate(0, 0) scale(1); border-radius: 58% 42% 53% 47% / 46% 56% 44% 54%; }
+  to { transform: translate(-10px, 8px) scale(1.08); border-radius: 44% 56% 48% 52% / 58% 42% 56% 44%; }
+}
+
+.if-val {
+  display: flex;
+  align-items: baseline;
+  gap: 0.28rem;
+  font-family: var(--font-mono);
+}
+
+.if-val strong {
+  font-size: 1.45rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--if-col, 125, 211, 252));
+}
+
+.if-val span {
+  font-size: 0.66rem;
+  color: rgba(241, 245, 249, 0.85);
+}
+
+.if-action {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: rgba(241, 245, 249, 0.92);
+  text-align: right;
+  padding: 0.22rem 0.58rem;
+  border-radius: 999px 7px 999px 7px;
+  background: rgba(2, 10, 26, 0.3);
+}
+
+.if-users {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.if-users__row {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  color: rgba(226, 232, 240, 0.88);
+}
+
+.if-users__row strong {
+  color: #ffffff;
+}
+
+.if-users__track {
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(2, 10, 26, 0.42);
+  box-shadow: inset 0 1px 2px rgba(2, 6, 23, 0.5);
+}
+
+.if-users__track i {
+  position: relative;
+  display: block;
+  height: 100%;
+  border-radius: 999px 4px 999px 4px;
+  background: linear-gradient(90deg, rgba(var(--if-col, 56, 189, 248), 0.5) 0%, rgba(var(--if-col, 56, 189, 248), 0.95) 78%, #ffffff 100%);
+  box-shadow: 0 0 14px rgba(var(--if-col, 56, 189, 248), 0.5);
+  transition: width 0.45s var(--ease-out);
+}
+
+/* Punto de luz en el frente de la barra */
+.if-users__track i::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: #ffffff;
+  box-shadow: 0 0 10px rgba(var(--if-col, 56, 189, 248), 1);
+}
+
+.eco-panel--iface-detail .if-users__track {
+  box-shadow: none;
+  background: rgba(2, 10, 26, 0.5);
+}
+
+.an-probe {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.42rem 0.5rem;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(2, 132, 199, 0.16);
+}
+
+.an-probe__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  color: #475569;
+}
+
+.an-probe__name {
+  color: #0f172a;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.an-probe__state {
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+  white-space: nowrap;
+}
+
+.an-probe__state.is-alert {
+  border-color: rgba(245, 158, 11, 0.5);
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.an-probe__value {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  font-family: var(--font-mono);
+  color: #0f172a;
+}
+
+.an-probe__value strong {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--an-col, 2, 132, 199));
+}
+
+.an-probe__value span {
+  font-size: 0.66rem;
+  color: #475569;
+}
+
+.an-probe__hint {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.02em;
+  color: #475569;
+  line-height: 1.4;
+}
+
+.an-spark {
+  width: 100%;
+  height: 46px;
+  display: block;
+}
+
+.an-spark__line {
+  stroke: rgb(var(--an-col, 2, 132, 199));
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.an-spark__area {
+  fill: rgba(var(--an-col, 2, 132, 199), 0.14);
+}
+
+.an-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.06em;
+  color: #475569;
+}
+
+.an-stats b {
+  color: #0f172a;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.an-stats__win {
+  margin-left: auto;
+  color: #94a3b8;
+}
+
+/* ─── Mini menú del dron al clic derecho (cambiar dimensión y visor) ─── */
+.drone-menu[hidden] {
+  display: none !important;
+}
+
+.drone-menu {
+  position: absolute;
+  z-index: 30;
+  width: 236px;
+  padding: 0.72rem 0.78rem;
+  border-radius: 16px;
+  background: linear-gradient(155deg, #ffffff 0%, #eef6fd 100%);
+  border: 1px solid rgba(2, 132, 199, 0.32);
+  box-shadow:
+    0 20px 44px -14px rgba(15, 23, 42, 0.28),
+    0 0 24px -10px rgba(56, 189, 248, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(22px) saturate(1.7);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7);
+  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  animation: eco-pop 0.18s var(--ease-out);
+}
+
+.hero--sea.is-full-reality .drone-menu {
+  /* Opaco: nada del paisaje se trasluce detrás del menú */
+  background: linear-gradient(155deg, #1e293b 0%, #0b1220 100%);
+  border-color: rgba(125, 211, 252, 0.4);
+  color: #f8fafc;
+  box-shadow:
+    0 22px 48px -12px rgba(2, 6, 23, 0.7),
+    0 0 0 1px rgba(2, 6, 23, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.drone-menu__head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #0369a1;
+  padding-bottom: 0.38rem;
+  border-bottom: 1px solid rgba(2, 132, 199, 0.16);
+}
+
+.hero--sea.is-full-reality .drone-menu__head {
+  color: #bae6fd;
+  border-bottom-color: rgba(255, 255, 255, 0.18);
+}
+
+.drone-menu__icon {
+  flex-shrink: 0;
+  animation: drone-menu-hover 2.4s ease-in-out infinite;
+}
+
+@keyframes drone-menu-hover {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+
+.drone-menu__group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.drone-menu__label {
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  letter-spacing: 0.12em;
+  color: #64748b;
+}
+
+.hero--sea.is-full-reality .drone-menu__label {
+  color: rgba(203, 213, 225, 0.75);
+}
+
+.drone-menu__btn[hidden] {
+  display: none;
+}
+
+.drone-menu__row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.24rem;
+}
+
+.drone-menu__btn {
+  padding: 0.32rem 0.28rem;
+  border-radius: 8px;
+  border: 1px solid rgba(2, 132, 199, 0.2);
+  background: rgba(255, 255, 255, 0.65);
+  color: #334155;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.hero--sea.is-full-reality .drone-menu__btn {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #e2e8f0;
+}
+
+.drone-menu__btn:hover,
+.drone-menu__btn.is-active {
+  background: #070d1c;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.hero--sea.is-full-reality .drone-menu__btn.is-active {
+  background: rgba(56, 189, 248, 0.34);
+  border-color: rgba(125, 211, 252, 0.85);
+}
+
+.drone-menu__group--sensor {
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(2, 132, 199, 0.16);
+}
+
+.hero--sea.is-full-reality .drone-menu__group--sensor {
+  border-top-color: rgba(255, 255, 255, 0.14);
+}
+
+.drone-menu__sensor[hidden] {
+  display: none;
+}
+
+.drone-menu__sensor {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.38rem 0.5rem;
+  border-radius: 8px;
+  border: 1px solid rgba(2, 132, 199, 0.22);
+  background: rgba(2, 132, 199, 0.06);
+  color: #0f172a;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.drone-menu__sensor:hover {
+  background: rgba(2, 132, 199, 0.14);
+  border-color: rgba(2, 132, 199, 0.5);
+}
+
+.drone-menu__sensor-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+}
+
+.drone-menu__sensor.is-off .drone-menu__sensor-dot {
+  background: #94a3b8;
+  box-shadow: none;
+}
+
+.hero--sea.is-full-reality .drone-menu__sensor {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #e2e8f0;
+}
+
+.hero--sea.is-full-reality .drone-menu__sensor:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(125, 211, 252, 0.6);
+}
+
+.drone-menu__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.drone-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.32rem 0.48rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.drone-menu__item em {
+  font-style: normal;
+  font-size: 0.52rem;
+  opacity: 0.65;
+}
+
+.drone-menu__item:hover {
+  background: rgba(2, 132, 199, 0.1);
+}
+
+.drone-menu__item.is-active {
+  background: rgba(2, 132, 199, 0.16);
+  border-color: rgba(2, 132, 199, 0.42);
+  font-weight: 700;
+}
+
+.hero--sea.is-full-reality .drone-menu__item:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.hero--sea.is-full-reality .drone-menu__item.is-active {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: rgba(125, 211, 252, 0.6);
+}
+
+@media (max-width: 960px) {
+  .hero-eco-hud {
+    display: none;
+  }
+}
+
 @media (max-width: 760px) {
   .hero--sea {
-    padding-top: clamp(2.6rem, 6vh, 3.6rem);
-    padding-bottom: 5.5rem;
+    padding-top: clamp(1.2rem, 3.5vh, 2.4rem);
+    padding-bottom: 5.8rem;
+  }
+
+  /* En móvil: YARQ queda arriba en el cielo limpio y el texto de presentación vive en el mar */
+  .hero--sea .hero-compose--sea {
+    min-height: calc(100svh - 7.6rem);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hero--sea .hero-stage-copy {
+    flex: 1;
+    width: 100%;
+    justify-content: space-between;
+    gap: 0.55rem;
+  }
+
+  .hero--sea .hero-copy-stack {
+    margin-top: auto;
+    margin-bottom: clamp(1.4rem, 5vh, 2.8rem);
   }
 
   .hero--sea .lede {
-    display: none;
+    display: block;
+    font-size: 0.84rem;
+    line-height: 1.45;
+    max-width: 30ch;
   }
 
   .hero--sea .hero-headline {
-    font-size: clamp(1.7rem, 7vw, 2.05rem);
-    max-width: 16ch;
-  }
-
-  .hero-stage-copy {
-    gap: 0.55rem;
+    font-size: clamp(1.5rem, 6.4vw, 1.95rem);
+    max-width: 17ch;
   }
 
   .hero-drone-cta {
@@ -711,7 +1752,7 @@ summary:focus-visible,
     padding: 0.42rem 0.85rem 0.38rem;
   }
 
-  .impact-strip {
+.impact-strip {
     grid-template-columns: 1fr 1fr;
   }
 
@@ -742,11 +1783,12 @@ summary:focus-visible,
 }
 
 /* Aparición pausada y escalonada de todo el hero */
+/* Entrada digital: el texto se materializa con un barrido nítido, sin desenfoque */
 .hero-stagger {
   opacity: 0;
-  filter: blur(8px);
-  transform: translateY(16px);
-  animation: hero-materialize 1.15s var(--ease-out) forwards;
+  transform: translateY(10px);
+  clip-path: inset(0 0 100% 0);
+  animation: hero-materialize 1.15s cubic-bezier(0.25, 0.8, 0.3, 1) forwards;
 }
 
 .hero-stagger--1 {
@@ -754,17 +1796,25 @@ summary:focus-visible,
 }
 
 .hero-stagger--2 {
-  animation-delay: 0.95s;
+  animation-delay: 1.05s;
 }
 
 .hero-stagger--3 {
-  animation-delay: 1.35s;
+  animation-delay: 1.5s;
 }
 
 @keyframes hero-materialize {
+  0% {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(10px);
+  }
+  35% {
+    opacity: 1;
+  }
   to {
     opacity: 1;
-    filter: blur(0);
+    clip-path: inset(0 0 -8% 0);
     transform: translateY(0);
   }
 }
@@ -860,8 +1910,97 @@ summary:focus-visible,
   flex-direction: column;
   align-items: center;
   gap: 0.45rem;
-  margin-top: 0.25rem;
+  margin: 0.15rem 0 0.2rem;
 }
+
+/* Altura del lienzo YARQ en la capa oscura: alinea el titular y el lede alrededor del logo */
+.hero-mark-slot {
+  display: block;
+  width: min(100%, 720px);
+  height: clamp(9.4rem, 26vw, 13.15rem);
+  margin-inline: auto;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.hero-copy-base .hero-mark-lockup {
+  position: relative;
+  z-index: 3;
+}
+
+/* Símbolo ∅ del titular: mismo lenguaje que la Q de ARQ — corchetes de vidrio y barrido cian */
+.hero-sigil {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 1.32em;
+  line-height: 1;
+  letter-spacing: 0;
+  margin-inline: 0.12em;
+  transform: translateY(0.02em);
+  /* Símbolo macizo, sin franjas que barran */
+  color: #0284c7;
+  text-shadow: 0 0 18px rgba(56, 189, 248, 0.35);
+}
+
+/* Sin corchetes: el símbolo solo, con su brillo */
+.hero-sigil::before,
+.hero-sigil::after {
+  content: none;
+}
+
+.hero--sea.is-full-reality .hero-sigil {
+  color: #7dd3fc;
+  text-shadow: 0 0 22px rgba(125, 211, 252, 0.45);
+}
+
+
+
+
+
+/* Interfaz: ARQ chiquito arriba, el texto manda */
+.hero--sea.is-full-reality .hero-copy-base .hero-mark-lockup {
+  order: -1;
+  width: min(100%, 720px);
+  height: clamp(5.25rem, 14.5vw, 7.25rem);
+  margin: 0 auto 0.15rem;
+  overflow: visible;
+}
+
+.hero--sea.is-full-reality .hero-copy-base .hero-mark-lockup .yarq-3d {
+  transform: scale(0.55);
+  transform-origin: top center;
+}
+
+.hero--sea.is-full-reality .hero-copy-dark-lens .hero-mark-slot {
+  order: -1;
+  height: clamp(5.25rem, 14.5vw, 7.25rem);
+}
+
+/* Textos que mutan en Interfaz */
+.hero-copy-base .hero-headline,
+.hero-copy-base .lede,
+.hero-copy-dark-lens .hero-headline,
+.hero-copy-dark-lens .lede {
+  transition: opacity 0.28s ease, filter 0.28s ease, transform 0.28s ease;
+}
+
+.hero-copy-stack.is-copy-mutating .hero-headline,
+.hero-copy-stack.is-copy-mutating .lede {
+  opacity: 0;
+  filter: blur(4px);
+  transform: translateY(6px);
+}
+
+/* Personalidad del logo ARQ: halo suave y brillo de borde para que destaque sin romper el estilo */
+.hero-copy-base .yarq-3d {
+  filter: drop-shadow(0 10px 28px rgba(2, 132, 199, 0.14)) drop-shadow(0 2px 10px rgba(15, 23, 42, 0.08));
+}
+
+/* Sin halo elíptico bajo el logo */
 
 .hero-brand {
   font-family: var(--font-display);
@@ -923,7 +2062,7 @@ summary:focus-visible,
 }
 .tele-dot--violet {
   background: #7c3aed;
-  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.2);
+  box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.2);
 }
 .tele-dot--blue {
   background: #0284c7;
@@ -1193,7 +2332,7 @@ section {
   font-size: 0.66rem;
   letter-spacing: 0.04em;
   color: var(--accent-strong);
-  background: linear-gradient(135deg, rgba(6, 182, 212, 0.1), rgba(124, 58, 237, 0.08));
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.1), rgba(14, 165, 233, 0.08));
   border: 1px solid rgba(99, 102, 241, 0.2);
 }
 
@@ -1523,7 +2662,7 @@ section {
 .impact-strip--space {
   background:
     radial-gradient(ellipse 60% 110% at 15% 0%, rgba(6, 182, 212, 0.22), transparent 60%),
-    radial-gradient(ellipse 55% 110% at 88% 100%, rgba(124, 58, 237, 0.22), transparent 60%),
+    radial-gradient(ellipse 55% 110% at 88% 100%, rgba(14, 165, 233, 0.22), transparent 60%),
     radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.14) 1px, transparent 0),
     linear-gradient(150deg, #060a14 0%, #0d1529 55%, #070d1b 100%);
   background-size: 100% 100%, 100% 100%, 24px 24px, 100% 100%;
@@ -1772,7 +2911,7 @@ section {
     radial-gradient(
       460px circle at var(--mx, 50%) var(--my, 35%),
       rgba(6, 182, 212, 0.22) 0%,
-      rgba(124, 58, 237, 0.16) 42%,
+      rgba(14, 165, 233, 0.16) 42%,
       transparent 75%
     ),
     radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.16) 1px, transparent 0),
@@ -1792,7 +2931,7 @@ section {
   transform: translate(-50%, -50%);
   border-radius: 50%;
   border: 1px dashed rgba(56, 189, 248, 0.18);
-  box-shadow: 0 0 0 70px rgba(124, 58, 237, 0.03);
+  box-shadow: 0 0 0 70px rgba(14, 165, 233, 0.03);
   pointer-events: none;
   z-index: -1;
   animation: lab-orbit-spin 80s linear infinite;
@@ -2171,7 +3310,7 @@ a.mod-chip:hover {
 }
 
 .diagram {
-  width: 100%;
+    width: 100%;
   height: auto;
   display: block;
 }
@@ -2205,7 +3344,7 @@ a.mod-chip:hover {
 
 .diagram-wrap {
   overflow: auto;
-  -webkit-overflow-scrolling: touch;
+    -webkit-overflow-scrolling: touch;
 }
 
 .product-identity__banner {
@@ -2245,6 +3384,28 @@ a.mod-chip:hover {
 
 .space-diagram {
   margin-top: 0.5rem;
+}
+
+/* Rendimiento: diferir layout/paint de secciones fuera de pantalla y aligerar GPU en móvil */
+#capacidades,
+#productos,
+.site-footer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 680px;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .lab-aurora {
+    animation: none;
+    will-change: auto;
+  }
+
+  .eco-panel,
+  .hero-drone-cta,
+  .nav--pill {
+    backdrop-filter: blur(10px) saturate(1.3);
+    -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  }
 }
 
 .hidden {

@@ -152,16 +152,42 @@ const { isHome = false } = Astro.props;
         ctx.fill();
       }
 
-      if (!reduce) {
+      if (!reduce && inView && !document.hidden) {
         raf = requestAnimationFrame(tick);
+      } else {
+        raf = 0;
       }
     }
 
+    let inView = true;
+    const startLoop = () => {
+      if (reduce || raf || !inView || document.hidden) return;
+      raf = requestAnimationFrame(tick);
+    };
+    const stopLoop = () => {
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    };
+
     tick();
 
+    if (!reduce && "IntersectionObserver" in window) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          inView = entries[0]?.isIntersecting ?? true;
+          if (inView) startLoop();
+          else stopLoop();
+        },
+        { rootMargin: "80px 0px" }
+      );
+      io.observe(canvas);
+    }
+
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) cancelAnimationFrame(raf);
-      else if (!reduce) raf = requestAnimationFrame(tick);
+      if (document.hidden) stopLoop();
+      else startLoop();
     });
   });
 </script>

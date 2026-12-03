@@ -173,7 +173,7 @@ const dockShort: Record<string, string> = {
 
       const step = (now: number) => {
         const p = Math.min(1, (now - start) / duration);
-        window.scrollTo(0, startY + delta * easeInOutCubic(p));
+        window.scrollTo({ top: startY + delta * easeInOutCubic(p), behavior: "instant" });
         if (p < 1) {
           requestAnimationFrame(step);
         } else {
@@ -213,13 +213,57 @@ const dockShort: Record<string, string> = {
 
     window.addEventListener("wheel", onWheel, { passive: false });
 
-    // Clic en el dron flotante del hero para sumergirse guiado a la arquitectura
-    document.querySelector<HTMLButtonElement>("[data-dive-drone]")?.addEventListener("click", () => {
-      smoothScrollTo(brainEl.offsetTop, 980);
-    });
+    // Clic en la nave Y "Explorar": la nave despega por delante de la sección
+    // entrante (clon fijo sobre todo el sitio) y recién después baja el scroll.
+    // Así ningún div del hero ni de la sección siguiente la tapa.
+    const launchExplore = (btn: HTMLButtonElement, useSmooth: boolean) => {
+      if (btn.dataset.launching === "1") return;
+      btn.dataset.launching = "1";
+      const veil = document.querySelector<HTMLElement>("[data-dive-veil]");
+
+      // Clon en position:fixed para que la nave vuele sobre la siguiente sección.
+      const rect = btn.getBoundingClientRect();
+      const ghost = btn.cloneNode(true) as HTMLElement;
+      ghost.classList.remove("is-launching");
+      ghost.classList.add("hero-drone-cta--ghost");
+      ghost.removeAttribute("data-dive-drone");
+      ghost.removeAttribute("aria-label");
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.style.left = `${rect.left + rect.width / 2}px`;
+      ghost.style.top = `${rect.top}px`;
+      ghost.style.width = `${rect.width}px`;
+      document.body.appendChild(ghost);
+
+      // La nave original se oculta al instante; el clon hace el despegue visible.
+      btn.classList.add("is-hidden-launch");
+      void ghost.offsetWidth;
+      ghost.classList.add("is-launching");
+
+      window.setTimeout(() => veil?.classList.add("is-active"), 300);
+      window.setTimeout(() => {
+        if (useSmooth) smoothScrollTo(brainEl.offsetTop, 920);
+        else brainEl.scrollIntoView({ behavior: "smooth" });
+      }, 560);
+      window.setTimeout(() => veil?.classList.remove("is-active"), 1080);
+      window.setTimeout(() => {
+        ghost.remove();
+        btn.classList.remove("is-hidden-launch");
+        delete btn.dataset.launching;
+      }, 1400);
+    };
+
+    const diveBtn = document.querySelector<HTMLButtonElement>("[data-dive-drone]");
+    diveBtn?.addEventListener("click", () => launchExplore(diveBtn, true));
   } else if (brainEl) {
-    document.querySelector<HTMLButtonElement>("[data-dive-drone]")?.addEventListener("click", () => {
-      brainEl.scrollIntoView({ behavior: "smooth" });
+    // Movimiento reducido: sin clon ni despegue, solo el desplazamiento suave.
+    const diveBtn = document.querySelector<HTMLButtonElement>("[data-dive-drone]");
+    diveBtn?.addEventListener("click", () => {
+      if (diveBtn.dataset.launching === "1") return;
+      diveBtn.dataset.launching = "1";
+      window.setTimeout(() => brainEl.scrollIntoView({ behavior: "smooth" }), 120);
+      window.setTimeout(() => {
+        delete diveBtn.dataset.launching;
+      }, 900);
     });
   }
 
@@ -249,9 +293,11 @@ const dockShort: Record<string, string> = {
     if (ctx) {
       let w = 0;
       let h = 0;
-      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const isCoarse = window.matchMedia("(pointer: coarse)").matches;
+      let dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 768 || isCoarse ? 1.35 : 2);
       let t = 0;
       let raf = 0;
+      let inView = false;
 
       // Cámara suave (zoom + pan) sobre la pizarra
       const cam = {
@@ -409,7 +455,7 @@ const dockShort: Record<string, string> = {
         h = narrow
           ? Math.max(340, Math.round(window.innerHeight * 0.5))
           : Math.max(360, Math.floor(rect.height));
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 768 || isCoarse ? 1.35 : 2);
         canvas.width = Math.floor(w * dpr);
         canvas.height = Math.floor(h * dpr);
         canvas.style.width = `${w}px`;
@@ -875,21 +921,49 @@ const dockShort: Record<string, string> = {
 
         ctx.restore();
 
-        if (!reduceMotion) {
+        if (!reduceMotion && inView && !document.hidden) {
           t += 0.016;
           raf = requestAnimationFrame(drawFrame);
+        } else {
+          raf = 0;
         }
       }
+
+      const startLoop = () => {
+        if (reduceMotion || raf || !inView || document.hidden) return;
+        raf = requestAnimationFrame(drawFrame);
+      };
+      const stopLoop = () => {
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      };
 
       window.addEventListener("resize", resize, { passive: true });
       resize();
       syncUI();
+      // Pintar primer frame estático; el loop 60fps solo corre cuando la sección entra en pantalla
       drawFrame();
 
       if (!reduceMotion) {
+        if ("IntersectionObserver" in window) {
+          const io = new IntersectionObserver(
+            (entries) => {
+              inView = entries[0]?.isIntersecting ?? false;
+              if (inView) startLoop();
+              else stopLoop();
+            },
+            { rootMargin: "160px 0px" }
+          );
+          io.observe(board);
+        } else {
+          inView = true;
+          startLoop();
+        }
         document.addEventListener("visibilitychange", () => {
-          if (document.hidden) cancelAnimationFrame(raf);
-          else raf = requestAnimationFrame(drawFrame);
+          if (document.hidden) stopLoop();
+          else startLoop();
         });
       }
     }
