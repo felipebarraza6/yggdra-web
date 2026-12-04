@@ -1,0 +1,2347 @@
+---
+/**
+ * Wordmark "YARQ" compuesto por miles de partículas de datos en 3D:
+ * Se ensambla desde el espacio, respira con oleaje tridimensional y reacciona al cursor.
+ */
+---
+
+<div
+  class="yarq-3d"
+  data-yarq-trigger
+  role="button"
+  tabindex="0"
+  aria-pressed="false"
+  aria-label="YARQ — Haz clic en YAR para revelar el futuro a color o en la Q para el modo ingeniero de datos"
+  title="YAR: futuro a color · Q: modo ingeniero (full datos)"
+>
+  <canvas class="yarq-3d__canvas" data-yarq-particles aria-hidden="true"></canvas>
+  <span class="yarq-3d__fallback" aria-hidden="true">YARQ</span>
+  <span class="visually-hidden">YARQ</span>
+</div>
+
+<script>
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const canvases = document.querySelectorAll<HTMLCanvasElement>("[data-yarq-particles]");
+
+  if (!reduce && canvases.length > 0) {
+    const startAll = () => {
+      canvases.forEach((canvas) => {
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+
+        let w = 0;
+        let h = 0;
+        const isCoarse = window.matchMedia("(pointer: coarse)").matches;
+        let isMobile = window.innerWidth < 768 || isCoarse;
+        let dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+        let raf = 0;
+        let inView = true;
+        let t = 0;
+
+        const pointer = { x: -9999, y: -9999, active: false };
+
+        type Dot = {
+          tx: number;
+          ty: number;
+          tz: number;
+          x: number;
+          y: number;
+          z: number;
+          vx: number;
+          vy: number;
+          vz: number;
+          size: number;
+          phase: number;
+          tone: number; // 0 obsidian, 1 slate, 2 steel, 3 cobalt, 4 Q-quantum, 5 thruster-amber
+          alpha: number;
+          isQ: boolean;
+          isShip: boolean;
+          isEdge: boolean;
+        };
+
+        type HeroMode = "clean" | "color" | "engineer";
+        let dots: Dot[] = [];
+        let intro = 0;
+        let mode: HeroMode = "clean";
+        let isSolid = false;
+        let solidMix = 0;
+        let qHover = 0;
+        const letterHov = [0, 0, 0, 0];
+        // Cuando el revelador blanco cubre el logo (o en modo ingeniero), el casco cambia a tinta oscura para no desaparecer sobre el blanco
+        let lensMix = 0;
+        let lensTarget = 0;
+        // Altura de la huella del escáner en la página: si cae sobre una cresta, la nave se ajusta a esa superficie
+        let lensHint: { y: number; at: number; ridge: boolean } | null = null;
+        window.addEventListener("yarq:lens-point", (e: Event) => {
+          const ce = e as CustomEvent<{ x: number; y: number; ridge?: boolean }>;
+          if (ce.detail) lensHint = { y: ce.detail.y, at: performance.now(), ridge: !!ce.detail.ridge };
+        });
+        window.addEventListener("yarq:lens", (e: Event) => {
+          const ce = e as CustomEvent<{ mix?: number }>;
+          lensTarget = Math.max(0, Math.min(1, Number(ce.detail?.mix) || 0));
+        });
+        // Interpola de `from` (k=0, color claro) a `to` (k=1, tinta oscura)
+        const mixRGB = (from: number[], to: number[], k: number) =>
+          `rgba(${Math.round(from[0] + (to[0] - from[0]) * k)}, ${Math.round(
+            from[1] + (to[1] - from[1]) * k
+          )}, ${Math.round(from[2] + (to[2] - from[2]) * k)}, ${(from[3] + (to[3] - from[3]) * k).toFixed(3)})`;
+        const HULL_LIGHT: [number, number, number, number][] = [
+          [255, 255, 255, 1],
+          [246, 249, 252, 1],
+          [226, 232, 240, 1],
+          [203, 213, 225, 1],
+          [236, 244, 252, 1],
+        ];
+        const HULL_INK: [number, number, number, number][] = [
+          [9, 14, 24, 1],
+          [15, 23, 42, 1],
+          [30, 41, 59, 1],
+          [15, 23, 42, 1],
+          [2, 102, 158, 1],
+        ];
+        const RIM_LIGHT: number[][] = [
+          [255, 255, 255, 0.52],
+          [226, 232, 240, 0.24],
+          [148, 163, 184, 0.3],
+        ];
+        const RIM_INK: number[][] = [
+          [15, 23, 42, 0.4],
+          [51, 65, 85, 0.2],
+          [2, 132, 199, 0.34],
+        ];
+        const hullCanvas = document.createElement("canvas");
+        const hctx = hullCanvas.getContext("2d");
+        const qCanvas = document.createElement("canvas");
+        const qctx = qCanvas.getContext("2d");
+
+        // Composición apilada: la Y es una gran nave arriba; debajo, A R [Q] en una fila limpia y robusta
+        const Y_TILT = 0.066;
+        function yFontSize() {
+          return h * 0.84;
+        }
+        function arqFontSize() {
+          return h * 0.30;
+        }
+        function yOffset() {
+          return -h * 0.16;
+        }
+        function arqOffsetY() {
+          return h * 0.265;
+        }
+        // La Y reposa tumbada como nave en proyección isométrica: nariz hacia la A, horquilla atrás
+        const SHIP_PITCH = -0.34; // nariz apuntando hacia la A, inclinada hacia abajo
+        function applyShipTransform(c: CanvasRenderingContext2D, s: number) {
+          c.rotate(SHIP_PITCH + Math.sin(t * 0.9) * 0.03);
+          c.scale(-1, 1);
+          c.transform(0.866, 0.5, -0.866, 0.5, 0, 0);
+          c.rotate(-Math.PI * 0.75);
+          c.scale(s, s);
+        }
+        function letterX(idx: number) {
+          // ARQ más compacto: A y R más cerca, Q al mismo ritmo. Óptica leve por los ticks de la Q.
+          const opt = arqFontSize() * 0.07;
+          const gap = arqFontSize() * 1.14;
+          if (idx === 0) return w * 0.5;
+          return w * 0.5 - opt + (idx - 2) * gap;
+        }
+        // Marcas de esquina, iguales en A, R y Q: finas, alineadas, sin barras laterales
+        function pathLetterMarks(c: CanvasRenderingContext2D, fs: number) {
+          const bw = fs * 0.54;
+          const bh = fs * 0.46;
+          const tick = fs * 0.08;
+          const th = Math.max(0.7, fs * 0.014);
+          c.rect(-bw, -bh, tick, th);
+          c.rect(-bw, -bh, th, tick);
+          c.rect(bw - tick, -bh, tick, th);
+          c.rect(bw - th, -bh, th, tick);
+          c.rect(-bw, bh - th, tick, th);
+          c.rect(-bw, bh - tick, th, tick);
+          c.rect(bw - tick, bh - th, tick, th);
+          c.rect(bw - th, bh - tick, th, tick);
+        }
+        function pathQBrackets(c: CanvasRenderingContext2D, fs: number) {
+          pathLetterMarks(c, fs);
+        }
+
+        // ── Acople en modo Datos: A·R·Q se comprimen dentro de la Y y la Y sube como nave, dejando la vista libre ──
+        let dockP = 0; // progreso lineal 0..1
+        let poseMerge = 0; // 0..1: A R Q colapsan hacia la Y
+        let poseRise = 0; // 0..1: la Y se encoge, se centra y sube
+        let riseMax = 0; // px de CSS que sube el conjunto
+        let riseX = 0; // px de CSS que se desplaza a la derecha (esquina superior derecha)
+        let curRisePx = 0;
+        let curRiseX = 0;
+        let shipSpin = 0;
+        // Seguimiento: la nave se orienta y se desplaza hacia el sensor que revisa el usuario (o hacia el cursor)
+        const shipFocus = { x: 0, y: 0, active: false };
+        const pageMouse = { x: 0, y: 0, active: false };
+        const shipOff = { x: 0, y: 0 };
+        let shipDepthScale = 1; // escala en perspectiva: al acercarse al horizonte/montañas lejanas se achica suavemente
+        let shipBoost = 0;
+        const shipVel = { x: 0, y: 0 };
+        const shipAim = { x: -1, y: 1 };
+        let shipAimAng = Math.atan2(1, -1);
+        let shipAimLen = 1;
+        const shipWander = { x: 0, y: 0 };
+
+        // Patrulla de Vacío: la nave se mece alrededor de ARQ con la proa arriba,
+        // mostrando el frente y el costado mientras deriva.
+        let shipPatrolPhase = 0;
+        // La construcción (desarme → otra nave) ocurre UNA sola vez: al aparecer por
+        // primera vez. En las llegadas siguientes la nave no se desarma.
+        let buildStart = -1;
+        let buildSwapped = true;
+        let buildPlayed = false;
+        let shipVariant = 0;
+        let shipAimMag = 0;
+        let shipAimW = 0;
+        let shipRoll = 0;
+        let shipFlip = 0;
+        let shipFlipTarget = 0;
+        let shipFlipVel = 0;
+        let lastShipSide = 0;
+        // Media vuelta: la nave da la espalda al cruzar una cresta del paisaje
+        let shipBack = 0;
+        // Impulso suave: la fuerza sube y baja a lo largo de ~40 cuadros (nunca un cambio brusco de velocidad)
+        const shipKick = { x: 0, y: 0, age: 999 };
+        const shipWant = { x: 0, y: 0, init: false };
+        // Invitación orgánica: al acercar el mouse la nave se desarma levemente y el espacio-tiempo a su alrededor se curva.
+        // Al hacer clic (Vacío ↔ Interfaz) muta: se desarma por completo, gira y se rearma con onda expansiva naranja.
+        let hoverK = 0; // 0..1 suavizado: el mouse está sobre el logo
+        // "Procesando datos": la punta de la nave late en ráfagas mientras los drones producen el marco del visor
+        let procTarget = 0;
+        let procK = 0;
+        const shipNoseScr = { x: 0, y: 0, ok: false };
+        window.addEventListener("yarq:processing", (e: Event) => {
+          const d = (e as CustomEvent<{ k: number }>).detail;
+          procTarget = Math.max(0, Math.min(1, d?.k ?? 0));
+        });
+        let mutStart = -1;
+        let fxK = 0; // desarme (0..1)
+        let fxO = 0; // tinte naranja (0..1)
+        let fxSpin = 0; // giro extra durante la mutación
+        let fxRing = -1; // progreso de la onda naranja (-1 = apagada)
+        window.addEventListener("yarq:focus", (e: Event) => {
+          const d = (e as CustomEvent<{ x: number; y: number; active: boolean }>).detail;
+          shipFocus.active = !!d?.active;
+          if (d?.active) {
+            shipFocus.x = d.x;
+            shipFocus.y = d.y;
+          }
+        });
+        window.addEventListener(
+          "mousemove",
+          (e) => {
+            pageMouse.x = e.clientX;
+            pageMouse.y = e.clientY;
+            pageMouse.active = true;
+          },
+          { passive: true }
+        );
+        document.documentElement.addEventListener("mouseleave", () => {
+          pageMouse.active = false;
+        });
+        let clipOn = false;
+        const ss01 = (a: number, b: number, v: number) => {
+          const x = Math.min(1, Math.max(0, (v - a) / (b - a)));
+          return x * x * (3 - 2 * x);
+        };
+        function glyphPose(idx: number, yPos: number) {
+          const yx = letterX(0) + (w * 0.5 - letterX(0)) * poseRise;
+          const yy = yPos + yOffset() - poseRise * h * 0.05;
+          if (idx === 0) {
+            // El seguimiento se apaga al acoplarse en Datos (poseMerge / poseRise) para no romper el dock
+            const follow = (1 - poseMerge) * (1 - poseRise);
+            return {
+              x: yx + shipOff.x * follow,
+              y: yy + shipOff.y * follow,
+              s: (1 - 0.58 * poseRise) * (1 - follow + follow * shipDepthScale),
+              a: 1,
+              tilt: Y_TILT * (1 - 0.7 * poseRise),
+            };
+          }
+          const baseY = yPos + arqOffsetY();
+          return {
+            x: letterX(idx) + (yx - letterX(idx)) * poseMerge,
+            y: baseY + (yy - baseY) * poseMerge,
+            s: 1 - 0.82 * poseMerge,
+            a: 1 - ss01(0.3, 1, poseMerge),
+            tilt: 0,
+          };
+        }
+        function measureRise() {
+          if (!triggerEl) return;
+          const r = triggerEl.getBoundingClientRect();
+          const yCenterPage = r.top + window.scrollY + curRisePx + h * 0.44 + yOffset();
+          riseMax = Math.max(0, yCenterPage - 46);
+          // La nave espera en la esquina superior derecha de la pantalla
+          const cr = canvas.getBoundingClientRect();
+          const yCenterX = cr.left - curRiseX + letterX(0);
+          const targetX = document.documentElement.clientWidth - 56;
+          riseX = Math.max(0, targetX - yCenterX);
+        }
+
+        const triggerEl = canvas.closest<HTMLElement>("[data-yarq-trigger]");
+        const heroEl = canvas.closest<HTMLElement>(".hero--sea");
+
+        const setHeroMode = (next: HeroMode) => {
+          if (mode === next) return;
+          const prevMode = mode;
+          if ((prevMode === "clean" && next === "color") || (prevMode === "color" && next === "clean")) {
+            mutStart = performance.now();
+          }
+          mode = next;
+          // Al volver a Vacío la nave retoma la patrulla desde el centro del horizonte
+          if (next === "clean") {
+            shipPatrolPhase = 0;
+          }
+          isSolid = next !== "clean";
+          triggerEl?.setAttribute("aria-pressed", next !== "clean" ? "true" : "false");
+          heroEl?.classList.toggle("is-full-reality", next === "color");
+          heroEl?.classList.toggle("is-engineer-mode", next === "engineer");
+          heroEl?.classList.toggle("is-clean-mode", next === "clean");
+          if (next === "engineer") measureRise();
+          window.dispatchEvent(
+            new CustomEvent("yarq:reality", {
+              detail: { full: next === "color", engineer: next === "engineer", mode: next },
+            })
+          );
+        };
+
+        window.addEventListener("yarq:set-mode", (e: Event) => {
+          const ce = e as CustomEvent<{ mode?: HeroMode }>;
+          const m = ce.detail?.mode;
+          if (m === "clean" || m === "color" || m === "engineer") {
+            setHeroMode(m);
+          }
+        });
+
+        triggerEl?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const rect = canvas.getBoundingClientRect();
+          const lx = e.clientX - rect.left;
+          const ly = e.clientY - rect.top;
+          const qBoundary = (letterX(2) + letterX(3)) * 0.5;
+          if (mode === "engineer") {
+            // Desde Datos, tocar la nave acoplada devuelve a Interfaz (no a Vacío)
+            setHeroMode("color");
+          } else if (lx >= qBoundary && ly > h * 0.55) {
+            setHeroMode("engineer");
+          } else {
+            setHeroMode(mode === "color" ? "clean" : "color");
+          }
+        });
+
+        triggerEl?.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setHeroMode(mode === "color" ? "clean" : "color");
+          } else if (e.key.toLowerCase() === "q") {
+            e.preventDefault();
+            setHeroMode(mode === "engineer" ? "color" : "engineer");
+          }
+        });
+
+        // Clic en el mapa ya no devuelve al modo vacío: cada dimensión tiene su propia interacción.
+        // Para salir o cambiar de dimensión se usa YARQ, la consola (×) o el menú del dron (clic derecho).
+
+        // Traza la Y arquitectónica de YARQ (brazos biselados de precisión + mástil vertical limpio con corte diagonal sutil)
+        // Geometría compartida de la nave: disco central, pilones y dos nacelas (referencia de nave de exploración)
+        function shipLayout(cx: number, cy: number, fs: number) {
+          // Como la referencia: nacelas largas y esbeltas sobre pilones, disco de platillo más ancho
+          const wingW = fs * 0.31;
+          const nacR = fs * 0.042; // radio de la proa (punta)
+          const nac = [-1, 1].map((s) => ({
+            s,
+            root: { x: cx + s * fs * 0.055, y: cy - fs * 0.02 },
+            a: { x: cx + s * fs * 0.085, y: cy - fs * 0.065 },
+            b: { x: cx + s * (wingW - nacR), y: cy - fs * 0.36 + nacR },
+          }));
+          return {
+            nacR,
+            pylonR: fs * 0.012,
+            hub: { x: cx, y: cy - fs * 0.02, rx: fs * 0.14, ry: fs * 0.06 },
+            nac,
+          };
+        }
+        function addPoly(c: CanvasRenderingContext2D, pts: { x: number; y: number }[]) {
+          // Todos los subcaminos con el mismo sentido: el relleno no-zero los une sin huecos
+          let area = 0;
+          for (let i = 0; i < pts.length; i++) {
+            const p = pts[i];
+            const q = pts[(i + 1) % pts.length];
+            area += p.x * q.y - q.x * p.y;
+          }
+          const seq = area < 0 ? pts.slice().reverse() : pts;
+          c.moveTo(seq[0].x, seq[0].y);
+          for (let i = 1; i < seq.length; i++) c.lineTo(seq[i].x, seq[i].y);
+          c.closePath();
+        }
+        function capsulePts(a: { x: number; y: number }, b: { x: number; y: number }, ra: number, rb = ra) {
+          const steps = 10;
+          const ang = Math.atan2(b.y - a.y, b.x - a.x);
+          const pts: { x: number; y: number }[] = [];
+          for (let i = 0; i <= steps; i++) {
+            const t = ang - Math.PI / 2 + (Math.PI * i) / steps;
+            pts.push({ x: b.x + rb * Math.cos(t), y: b.y + rb * Math.sin(t) });
+          }
+          for (let i = 0; i <= steps; i++) {
+            const t = ang + Math.PI / 2 + (Math.PI * i) / steps;
+            pts.push({ x: a.x + ra * Math.cos(t), y: a.y + ra * Math.sin(t) });
+          }
+          return pts;
+        }
+        function ellipsePts(x: number, y: number, rx: number, ry: number) {
+          const pts: { x: number; y: number }[] = [];
+          for (let i = 0; i < 28; i++) {
+            const t = (Math.PI * 2 * i) / 28;
+            pts.push({ x: x + rx * Math.cos(t), y: y + ry * Math.sin(t) });
+          }
+          return pts;
+        }
+        function quadPts(p: { x: number; y: number }, q: { x: number; y: number }, w: number) {
+          const dx = q.x - p.x;
+          const dy = q.y - p.y;
+          const len = Math.hypot(dx, dy) || 1;
+          const nx = (-dy / len) * w;
+          const ny = (dx / len) * w;
+          return [
+            { x: p.x + nx, y: p.y + ny },
+            { x: q.x + nx, y: q.y + ny },
+            { x: q.x - nx, y: q.y - ny },
+            { x: p.x - nx, y: p.y - ny },
+          ];
+        }
+        function traceStarshipY(c: CanvasRenderingContext2D, cx: number, cy: number, fs: number) {
+          const L = shipLayout(cx, cy, fs);
+          const forkY = cy + fs * 0.02;
+          const noseY = cy + fs * 0.4;
+          const neck = fs * 0.095;
+          c.beginPath();
+          // Fuselaje en huso: ancho junto al disco y afilado hasta la proa
+          const N = 8;
+          const right: { x: number; y: number }[] = [];
+          const left: { x: number; y: number }[] = [];
+          for (let i = 0; i <= N; i++) {
+            const t = i / N;
+            const y = forkY + (noseY - forkY) * t;
+            const w = neck * Math.pow(1 - t, 0.8) + fs * 0.004;
+            right.push({ x: cx + w, y });
+            left.push({ x: cx - w, y });
+          }
+          addPoly(c, [...right, { x: cx, y: noseY + fs * 0.03 }, ...left.reverse()]);
+          // Disco central tipo platillo, achatado
+          addPoly(c, ellipsePts(L.hub.x, L.hub.y, L.hub.rx, L.hub.ry));
+          L.nac.forEach(({ root, a, b }) => {
+            // Pilón fino y con ángulo que sostiene cada nacela
+            addPoly(c, quadPts(root, a, L.pylonR));
+            // Nacela cónica: cola fina junto al pilón, proa gruesa en la punta
+            addPoly(c, capsulePts(a, b, fs * 0.028, L.nacR));
+          });
+        }
+
+        function fillYarqGlyphs(c: CanvasRenderingContext2D, yPos: number, includeQ = true, includeShip = true) {
+          const letters = ["Y", "A", "R", "Q"];
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          const yFs = yFontSize();
+          const aFs = arqFontSize();
+          const aY = yPos + arqOffsetY();
+          letters.forEach((ch, idx) => {
+            if (idx === 3 && !includeQ) return;
+            if (idx === 0 && !includeShip) return;
+            const pose = glyphPose(idx, yPos);
+            if (pose.a < 0.02) return;
+            c.save();
+            c.globalAlpha *= pose.a;
+            c.translate(pose.x, pose.y);
+            if (idx === 0) {
+              applyShipTransform(c, pose.s);
+              traceStarshipY(c, 0, 0, yFs);
+              c.fill();
+            } else {
+              c.scale(pose.s, pose.s);
+              c.font = `700 ${aFs}px "Space Grotesk", "Manrope", sans-serif`;
+              c.fillText(ch, 0, 0);
+              if (idx === 3) {
+                c.beginPath();
+                pathQBrackets(c, aFs);
+                c.fill();
+              }
+            }
+            c.restore();
+          });
+        }
+
+        function strokeYarqGlyphs(
+          c: CanvasRenderingContext2D,
+          yPos: number,
+          rimGrad: CanvasGradient | string,
+          includeQ = false,
+          includeShip = true
+        ) {
+          const letters = ["Y", "A", "R", "Q"];
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          const yFs = yFontSize();
+          const aFs = arqFontSize();
+          const aY = yPos + arqOffsetY();
+          letters.forEach((ch, idx) => {
+            if (idx === 3 && !includeQ) return;
+            if (idx === 0 && !includeShip) return;
+            const pose = glyphPose(idx, yPos);
+            if (pose.a < 0.02) return;
+            c.save();
+            c.globalAlpha *= pose.a;
+            c.translate(pose.x, pose.y);
+            c.strokeStyle = rimGrad;
+            if (idx === 0) {
+              applyShipTransform(c, pose.s);
+              c.lineWidth = 0.7 / pose.s;
+              traceStarshipY(c, 0, 0, yFs);
+              c.stroke();
+            } else {
+              c.scale(pose.s, pose.s);
+              c.font = `700 ${aFs}px "Space Grotesk", "Manrope", sans-serif`;
+              c.lineWidth = 0.65 / pose.s;
+              c.strokeText(ch, 0, 0);
+            }
+            c.restore();
+          });
+        }
+
+
+        // ---- Nave 3D: malla de la nave con perspectiva, sombreado Lambert y pintor por profundidad ----
+        type S3V = [number, number, number];
+        type S3Face = { p: S3V[]; kind: number; pc: S3V; grp: number; wear?: number };
+        const shipMeshByVariant: (S3Face[] | null)[] = [null, null, null];
+        // Paleta Tokyo Night (índigo noche + cian eléctrico + violeta/sakura neón) con adaptación por modo
+        const SHIP_PRESENCE = 1.6; // presencia en pantalla: más ancha y legible, sin tapar ARQ
+        const SHIP_TOKYO_LIGHT = [42, 50, 78];
+        const SHIP_TOKYO_DARK = [22, 26, 44];
+        const SHIP_TOKYO_COLLAR = [17, 20, 34];
+        const SHIP_ACCENT = [42, 195, 222]; // Tokyo cyan
+        const SHIP_VIOLET = [187, 154, 247]; // Tokyo violet
+        const SHIP_PINK = [247, 118, 142]; // Tokyo sakura/magenta
+        const SHIP_ATOMIC = [255, 158, 100]; // Tokyo amber-orange
+        const SHIP_INK = [28, 34, 54];
+        const s3sub = (a: S3V, b: S3V): S3V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        const s3dot = (a: S3V, b: S3V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        const s3cross = (a: S3V, b: S3V): S3V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        const s3norm = (a: S3V): S3V => {
+          const l = Math.hypot(a[0], a[1], a[2]) || 1;
+          return [a[0] / l, a[1] / l, a[2] / l];
+        };
+        const s3clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+
+        function loftInto(
+          out: S3Face[],
+          secs: { c: S3V; u: S3V; v: S3V }[],
+          pc: S3V,
+          kind: number,
+          capStart: boolean,
+          capEnd: boolean,
+          grp = 0
+        ) {
+          const M = 12;
+          const rings = secs.map((sec) => {
+            const pts: S3V[] = [];
+            for (let j = 0; j < M; j++) {
+              const a = (Math.PI * 2 * j) / M;
+              const ca = Math.cos(a);
+              const sa = Math.sin(a);
+              pts.push([
+                sec.c[0] + ca * sec.u[0] + sa * sec.v[0],
+                sec.c[1] + ca * sec.u[1] + sa * sec.v[1],
+                sec.c[2] + ca * sec.u[2] + sa * sec.v[2],
+              ]);
+            }
+            return pts;
+          });
+          for (let i = 0; i < rings.length - 1; i++) {
+            for (let j = 0; j < M; j++) {
+              const j2 = (j + 1) % M;
+              out.push({ p: [rings[i][j], rings[i][j2], rings[i + 1][j2], rings[i + 1][j]], kind, pc, grp });
+            }
+          }
+          const cap = (ring: S3V[], c: S3V) => {
+            for (let j = 0; j < M; j++) out.push({ p: [c, ring[j], ring[(j + 1) % M]], kind, pc, grp });
+          };
+          if (capStart) cap(rings[0], secs[0].c);
+          if (capEnd) cap(rings[rings.length - 1], secs[secs.length - 1].c);
+        }
+
+        // Cilindro/cono entre dos puntos 3D con sección circular (para módulos, puntales y antenas)
+        function axisLoft(
+          out: S3Face[],
+          p0: S3V,
+          p1: S3V,
+          r0: number,
+          r1: number,
+          kind: number,
+          grp: number,
+          capA: boolean,
+          capB: boolean
+        ) {
+          const d = s3norm(s3sub(p1, p0));
+          const h: S3V = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+          const u0 = s3norm(s3cross(d, h));
+          const v0 = s3norm(s3cross(d, u0));
+          const sec = (p: S3V, r: number) => ({
+            c: p,
+            u: [u0[0] * r, u0[1] * r, u0[2] * r] as S3V,
+            v: [v0[0] * r, v0[1] * r, v0[2] * r] as S3V,
+          });
+          const pc: S3V = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2];
+          loftInto(out, [sec(p0, r0), sec(p1, r1)], pc, kind, capA, capB, grp);
+        }
+
+        // Sección elíptica: casco bajo y alas planas (ancho en u, espesor en v)
+        function ellipticLoft(
+          out: S3Face[],
+          p0: S3V,
+          p1: S3V,
+          rx0: number,
+          rz0: number,
+          rx1: number,
+          rz1: number,
+          kind: number,
+          grp: number,
+          capA: boolean,
+          capB: boolean
+        ) {
+          const d = s3norm(s3sub(p1, p0));
+          const worldUp: S3V = [0, 0, 1];
+          let u0 = s3cross(worldUp, d);
+          if (Math.hypot(u0[0], u0[1], u0[2]) < 1e-5) {
+            u0 = Math.abs(d[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+          } else {
+            u0 = s3norm(u0);
+          }
+          const v0 = s3norm(s3cross(d, u0));
+          const sec = (p: S3V, rx: number, rz: number) => ({
+            c: p,
+            u: [u0[0] * rx, u0[1] * rx, u0[2] * rx] as S3V,
+            v: [v0[0] * rz, v0[1] * rz, v0[2] * rz] as S3V,
+          });
+          const pc: S3V = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2];
+          loftInto(out, [sec(p0, rx0, rz0), sec(p1, rx1, rz1)], pc, kind, capA, capB, grp);
+        }
+
+        function shipVariantMetrics(v: number) {
+          const idx = ((v % 3) + 3) % 3;
+          const hullR = idx === 1 ? 1.04 : idx === 2 ? 0.96 : 1;
+          const wingW = idx === 1 ? 0.54 : idx === 2 ? 0.48 : 0.51;
+          const armEndY = 0.03;
+          const nozY = -0.18;
+          const engineX = 0.055;
+          return { hullR, wingW, armEndY, nozY, engineX };
+        }
+
+        // Nave alienígena low-poly: caparazón de semilla/manta, simétrica, facetas planas (no un avión)
+        function getShipMesh(): S3Face[] {
+          const v = shipVariant % 3;
+          const cachedMesh = shipMeshByVariant[v];
+          if (cachedMesh) return cachedMesh;
+          const out: S3Face[] = [];
+          const add = (pts: S3V[], kind: number, grp: number) => {
+            const n = pts.length;
+            const pc: S3V = [
+              pts.reduce((s, p) => s + p[0], 0) / n,
+              pts.reduce((s, p) => s + p[1], 0) / n,
+              pts.reduce((s, p) => s + p[2], 0) / n,
+            ];
+            out.push({ p: pts, kind, pc, grp, wear: 0 });
+          };
+          const q = (a: S3V, b: S3V, c: S3V, d: S3V, kind: number, grp: number) => add([a, b, c, d], kind, grp);
+          const tr = (a: S3V, b: S3V, c: S3V, kind: number, grp: number) => add([a, b, c], kind, grp);
+          const { hullR, wingW } = shipVariantMetrics(v);
+          const P: S3V = [0, 0.5, 0.04];
+          const F: S3V = [0, 0.3, 0.09];
+          const D: S3V = [0, 0.08, 0.12];
+          const Nv: S3V = [0, -0.08, 0.055];
+          const S: S3V = [0, -0.12, 0.022];
+          const B: S3V = [0, 0.1, -0.045];
+          const BF: S3V = [0, 0.3, -0.02];
+          const BA: S3V = [0, -0.08, -0.022];
+          const FL = (sg: number): S3V => [sg * 0.155 * hullR, 0.32, 0.04];
+          const ML = (sg: number): S3V => [sg * 0.3 * hullR, 0.1, 0.04];
+          const T = (sg: number): S3V => [sg * wingW, 0.03, 0.02];
+          const Td = (sg: number): S3V => [sg * wingW, 0.03, -0.016];
+          const AT = (sg: number): S3V => [sg * 0.34 * hullR, -0.16, 0.012];
+          const ATd = (sg: number): S3V => [sg * 0.34 * hullR, -0.16, -0.014];
+          const AL = (sg: number): S3V => [sg * 0.13 * hullR, -0.16, 0.024];
+          const BL = (sg: number): S3V => [sg * 0.2 * hullR, 0.1, -0.018];
+          const BFL = (sg: number): S3V => [sg * 0.12 * hullR, 0.32, -0.01];
+          const BAL = (sg: number): S3V => [sg * 0.1 * hullR, -0.12, -0.008];
+          // Caparazón dorsal (facetas grandes, planas)
+          tr(P, FL(1), F, 0, 0);
+          tr(P, F, FL(-1), 0, 0);
+          q(F, FL(1), ML(1), D, 0, 0);
+          q(F, D, ML(-1), FL(-1), 0, 0);
+          // Pétalos laterales (organismo, no ala de avión)
+          for (const sg of [-1, 1]) {
+            tr(D, ML(sg), T(sg), 0, 1);
+            tr(D, T(sg), AT(sg), 0, 1);
+            tr(D, AT(sg), Nv, 0, 1);
+            tr(Nv, AT(sg), AL(sg), 0, 1);
+            tr(Nv, AL(sg), S, 0, 0);
+            // Grosor del pétalo: cara inferior y canto
+            tr(BL(sg), Td(sg), ATd(sg), 0, 1);
+            tr(BL(sg), ATd(sg), BAL(sg), 0, 1);
+            q(T(sg), AT(sg), ATd(sg), Td(sg), 0, 1);
+            q(ML(sg), T(sg), Td(sg), BL(sg), 0, 1);
+            q(AT(sg), AL(sg), BAL(sg), ATd(sg), 0, 1);
+            // Filo delantero, integrado al caparazón
+            tr(F, FL(sg), ML(sg), 1, 1);
+            // Vientre
+          }
+          // Vientre central
+          q(BF, BFL(1), BL(1), B, 0, 0);
+          q(BF, B, BL(-1), BFL(-1), 0, 0);
+          q(B, BL(1), BAL(1), BA, 0, 0);
+          q(B, BA, BAL(-1), BL(-1), 0, 0);
+          q(BA, BAL(1), AL(1), S, 0, 0);
+          q(BA, S, AL(-1), BAL(-1), 0, 0);
+          // Costados
+          for (const sg of [-1, 1]) {
+            q(FL(sg), BFL(sg), BL(sg), ML(sg), 0, 1);
+            q(ML(sg), BL(sg), BAL(sg), AT(sg), 0, 1);
+            tr(ML(sg), AT(sg), T(sg), 0, 1);
+            tr(AT(sg), BAL(sg), AL(sg), 0, 1);
+            tr(P, BFL(sg), FL(sg), 0, 0);
+            tr(P, BF, BFL(sg), 0, 0);
+          }
+          // Cresta dorsal
+          const C0: S3V = [0.0, 0.3, 0.11];
+          const C1: S3V = [0.0, 0.08, 0.135];
+          const C2: S3V = [0.0, -0.06, 0.075];
+          const Cw = 0.02;
+          q([-Cw, 0.3, 0.07], [Cw, 0.3, 0.07], [Cw, 0.08, 0.1], [-Cw, 0.08, 0.1], 2, 0);
+          tr([-Cw, 0.3, 0.07], C0, [Cw, 0.3, 0.07], 2, 0);
+          q([-Cw, 0.3, 0.07], [-Cw, 0.08, 0.1], C1, C0, 2, 0);
+          q([Cw, 0.3, 0.07], C0, C1, [Cw, 0.08, 0.1], 2, 0);
+          q([-Cw, 0.08, 0.1], [-Cw, -0.06, 0.05], C2, C1, 2, 0);
+          q([Cw, 0.08, 0.1], C1, C2, [Cw, -0.06, 0.05], 2, 0);
+          // Toberas isométricas abiertas, integradas al casco (embudo facetado, sin tapa trasera)
+          for (const sg of [-1, 1]) {
+            const cx = sg * 0.055;
+            const y0 = -0.1;
+            const y1 = -0.185;
+            const z0 = 0.004;
+            const ringAt = (y: number, r: number): S3V[] => {
+              const ring: S3V[] = [];
+              for (let i = 0; i < 6; i++) {
+                const a = (Math.PI * 2 * i) / 6 + Math.PI / 6;
+                ring.push([cx + Math.cos(a) * r, y, z0 + Math.sin(a) * r * 0.72]);
+              }
+              return ring;
+            };
+            const R0 = ringAt(y0, 0.026);
+            const R1 = ringAt(y1, 0.022);
+            const R1i = ringAt(y1, 0.013);
+            const Rmid = ringAt((y0 + y1) * 0.55, 0.011);
+            for (let i = 0; i < 6; i++) {
+              const j = (i + 1) % 6;
+              q(R0[i], R0[j], R1[j], R1[i], 3, 3);
+              q(R1[i], R1[j], R1i[j], R1i[i], 3, 3);
+              q(R1i[i], R1i[j], Rmid[j], Rmid[i], 2, 3);
+            }
+            const cap0: S3V = [cx, y0, z0];
+            for (let i = 0; i < 6; i++) {
+              tr(cap0, R0[(i + 1) % 6], R0[i], 3, 3);
+            }
+          }
+          shipMeshByVariant[v] = out;
+          return out;
+        }
+
+        function drawShip3D(
+          c: CanvasRenderingContext2D,
+          cx: number,
+          cy: number,
+          s: number,
+          fs: number,
+          onDark: boolean,
+          lensMix: number,
+          sm: number,
+          t: number,
+          spin = 0,
+          boost = 0,
+          plasma = false,
+          fxExplode = 0,
+          fxOrange = 0,
+          aimOn = true,
+          pass = 0,
+          cruise = false
+        ) {
+          const mesh = getShipMesh();
+          // En Vacío (sin apuntar): vista desde atrás, proa al horizonte, motores hacia nosotros, simétrica.
+          const fromBehind = !cruise && !aimOn;
+          const yaw = (fromBehind ? Math.PI : 0.38) + spin + Math.sin(t * 0.55) * (fromBehind ? 0.02 : 0.04) + (fromBehind ? Math.sin(t * 1.13) * 0.008 : 0);
+          const pitch = (fromBehind ? 0.44 : 0.52) + Math.sin(t * 0.9) * (fromBehind ? 0.012 : 0.015) + (fromBehind ? Math.cos(t * 0.61) * 0.006 : 0);
+          const cyaw = Math.cos(yaw);
+          const syaw = Math.sin(yaw);
+          const cp = Math.cos(pitch);
+          const sp = Math.sin(pitch);
+          const D = 2.8; // distancia de cámara en unidades de la Y: a menor D, más perspectiva
+          const xf0 = (p: S3V): S3V => {
+            // Base: proa hacia la cámara (-Z), alas en ±X, arriba = -Y
+            const X0 = p[0];
+            const Y0 = p[2];
+            const Z0 = -p[1];
+            // Guiñada alrededor del eje vertical: la proa gira hacia la izquierda
+            const x2 = X0 * cyaw + Z0 * syaw;
+            const z2 = -X0 * syaw + Z0 * cyaw;
+            // Cabeceo leve: se ve el lomo del casco
+            return [x2, Y0 * cp - z2 * sp, Y0 * sp + z2 * cp];
+          };
+          // Base de orientación (ex: alas, ey: proa, ez: vientre) de la pose de reposo
+          let bEx = xf0([1, 0, 0]);
+          let bEy = xf0([0, 1, 0]);
+          let bEz = xf0([0, 0, 1]);
+          const aimW = aimOn ? shipAimW : 0;
+          if (aimW > 0.002) {
+            // Pose apuntada: la proa se inclina en pantalla hacia el objetivo (más lejos = más de costado)
+            const ang = Math.atan2(shipAim.y, shipAim.x);
+            // En el crucero la proa apunta hacia el horizonte (lejos de la cámara),
+            // en 3/4: se lee el rumbo y se ve la nave desde atrás y de costado, nunca de frente.
+            const th = cruise ? 2.45 : 0.2 + 1.0 * shipAimMag;
+            let f: S3V = [Math.cos(ang) * Math.sin(th), Math.sin(ang) * Math.sin(th), -Math.cos(th)];
+            // En el crucero de Vacío la proa viaja hacia el paisaje y el giro lateral
+            // se suaviza al llegar a cada extremo del horizonte.
+            // Giro extra (despegue / mutación) alrededor del eje vertical de pantalla
+            const cs = Math.cos(spin);
+            const sn = Math.sin(spin);
+            f = [f[0] * cs + f[2] * sn, f[1], -f[0] * sn + f[2] * cs];
+            let dn: S3V = s3sub([0, 1, 0], [f[0] * f[1], f[1] * f[1], f[2] * f[1]]);
+            dn = s3norm(dn);
+            // Alabeo (banking + voltereta) alrededor del eje de la proa
+            const roll = shipRoll + shipFlip;
+            const cr = Math.cos(roll);
+            const sr = Math.sin(roll);
+            const fxd = s3cross(f, dn);
+            dn = [dn[0] * cr + fxd[0] * sr, dn[1] * cr + fxd[1] * sr, dn[2] * cr + fxd[2] * sr];
+            const mixV = (a: S3V, b: S3V): S3V => [a[0] + (b[0] - a[0]) * aimW, a[1] + (b[1] - a[1]) * aimW, a[2] + (b[2] - a[2]) * aimW];
+            const fb = s3norm(mixV(bEy, f));
+            let db = mixV(bEz, dn);
+            db = s3norm(s3sub(db, [fb[0] * s3dot(db, fb), fb[1] * s3dot(db, fb), fb[2] * s3dot(db, fb)]));
+            bEy = fb;
+            bEz = db;
+            bEx = s3cross(fb, db);
+          }
+          const xf = (p: S3V): S3V => {
+            const x = p[0] * SHIP_PRESENCE;
+            const y = p[1] * SHIP_PRESENCE;
+            const z = p[2] * SHIP_PRESENCE;
+            return [
+              bEx[0] * x + bEy[0] * y + bEz[0] * z,
+              bEx[1] * x + bEy[1] * y + bEz[1] * z,
+              bEx[2] * x + bEy[2] * y + bEz[2] * z + D,
+            ];
+          };
+          const scr = (v: S3V): [number, number] => [cx + (v[0] / v[2]) * D * fs * s, cy + (v[1] / v[2]) * D * fs * s];
+          const light = s3norm([-0.45, -0.55, -0.7]);
+          const rimLight = s3norm([0.65, 0.3, -0.68]);
+          const halfVec = s3norm([-0.24, -0.32, -0.92]);
+
+          const visible: { V: S3V[]; C: S3V; lam: number; rim: number; spec: number; kind: number; grp: number; wear: number; hs: number; near: boolean }[] = [];
+          for (let fi = 0; fi < mesh.length; fi++) {
+            const f = mesh[fi];
+            const hs = Math.abs(Math.sin(fi * 78.233 + 1.7) * 43758.5453) % 1;
+            let fp = f.p;
+            let fpc = f.pc;
+            if (fxExplode > 0.001) {
+              // Desarme: cada panel sale despedido desde el centro del casco con su propia dirección
+              const mx = f.p.reduce((a, v) => a + v[0], 0) / f.p.length;
+              const my = f.p.reduce((a, v) => a + v[1], 0) / f.p.length;
+              const mz = f.p.reduce((a, v) => a + v[2], 0) / f.p.length;
+              const h2 = Math.abs(Math.sin(fi * 12.9898 + 9.1) * 43758.5453) % 1;
+              const h3 = Math.abs(Math.sin(fi * 39.346 + 5.3) * 43758.5453) % 1;
+              const dir = s3norm([mx + (hs - 0.5) * 0.35, my - 0.12 + (h2 - 0.5) * 0.35, mz + (h3 - 0.5) * 0.35]);
+              const amt = fxExplode * (0.06 + 0.3 * h3);
+              const sh: S3V = [dir[0] * amt, dir[1] * amt, dir[2] * amt];
+              fp = f.p.map((v) => [v[0] + sh[0], v[1] + sh[1], v[2] + sh[2]] as S3V);
+              fpc = [fpc[0] + sh[0], fpc[1] + sh[1], fpc[2] + sh[2]];
+            }
+            const V = fp.map(xf);
+            const C: S3V = [0, 0, 0];
+            V.forEach((v) => {
+              C[0] += v[0] / V.length;
+              C[1] += v[1] / V.length;
+              C[2] += v[2] / V.length;
+            });
+            const e1 = s3sub(V[1], V[0]);
+            const e2 = V.length === 3 ? s3sub(V[2], V[0]) : s3sub(V[2], V[1]);
+            let N = s3norm(s3cross(e1, e2));
+            const PC = xf(fpc);
+            if (s3dot(N, s3sub(C, PC)) < 0) N = [-N[0], -N[1], -N[2]];
+            if (s3dot(N, C) >= 0) continue; // cara trasera: la cámara está en el origen
+            const lam = Math.max(0, s3dot(N, light));
+            const rim = Math.pow(Math.max(0, s3dot(N, rimLight)), 2.2);
+            const spec = Math.pow(Math.max(0, s3dot(N, halfVec)), 14);
+            visible.push({ V, C, lam, rim, spec, kind: f.kind, grp: f.grp, wear: f.wear ?? 0, hs, near: C[2] < D });
+          }
+          // Orden solo por profundidad: un módulo lateral que queda detrás del casco ya no se dibuja encima de él
+          visible.sort((p, q) => q.C[2] - p.C[2]);
+
+          let flameK = 1;
+          c.save();
+          c.lineJoin = "round";
+          // Pluma de los motores: se dibuja ANTES del casco para que la popa tape el arranque de la tobera
+          if (pass !== 1 && !fromBehind) {
+          const pulseRate = 0.7 + boost * 0.85;
+          // Respiración lenta + parpadeo fino de combustión (sin destellos secos)
+          const burn = Math.min(1.15, 0.72 + 0.08 * Math.sin(t * 1.15) + 0.05 * Math.sin(t * 11.3) + boost * 0.32);
+          // Plasma cian-violeta Tokyo Night en Vacío; ámbar solo al acoplar / Interfaz
+          flameK = plasma ? (boost < 0.02 ? 0.55 : 1) : boost < 0.02 ? 0.35 : 1;
+          const CORE = plasma ? "255, 255, 255" : "254, 226, 190";
+          const MID = plasma ? "226, 232, 238" : "251, 146, 60";
+          const EDGE = plasma ? "190, 198, 208" : "249, 115, 22";
+          const vm = shipVariantMetrics(shipVariant);
+          const plume = (p: S3V, len: number, rad: number, off: number) => {
+            const flick = 0.88 + 0.08 * Math.sin(t * 14.7 + off) + 0.05 * Math.sin(t * 29.1 + off * 1.8);
+            const stretch = fromBehind ? 1.85 : 1;
+            const L = len * (0.9 + boost * 1.35) * flick * stretch;
+            const W = rad * (1 + boost * 0.55) * fs * s * SHIP_PRESENCE * (fromBehind ? 0.92 : 1);
+            // Pluma exactamente hacia popa (-Y del modelo), con un leve alce en -Z (arriba) para que no caiga en pantalla
+            const [ax, ay] = scr(xf(p));
+            const [bx, by] = scr(xf([p[0], p[1] - L, p[2] - L * 0.06]));
+            const steps = 8;
+            for (let i = 0; i < steps; i++) {
+              const u = i / (steps - 1);
+              const px = ax + (bx - ax) * u;
+              const py = ay + (by - ay) * u;
+              const r = W * (0.55 + 1.25 * u);
+              const al = Math.pow(1 - u, 1.15) * (0.5 + 0.5 * flick) * flameK * burn * sm;
+              const g = c.createRadialGradient(px, py, 0, px, py, r);
+              g.addColorStop(0, `rgba(${CORE}, ${(al * 0.95).toFixed(3)})`);
+              g.addColorStop(0.35, `rgba(${MID}, ${(al * 0.55).toFixed(3)})`);
+              g.addColorStop(1, `rgba(${EDGE}, 0)`);
+              c.fillStyle = g;
+              c.beginPath();
+              c.arc(px, py, r, 0, Math.PI * 2);
+              c.fill();
+            }
+            // Núcleo de tobera
+            const coreR = rad * 1.15 * fs * s * SHIP_PRESENCE;
+            const cg = c.createRadialGradient(ax, ay, 0, ax, ay, coreR * 1.8);
+            const ca = 0.85 * flameK * burn * sm;
+            cg.addColorStop(0, `rgba(255, 255, 255, ${(ca * 0.95).toFixed(3)})`);
+            cg.addColorStop(0.28, `rgba(${CORE}, ${(ca * 0.8).toFixed(3)})`);
+            cg.addColorStop(0.6, `rgba(${MID}, ${(ca * 0.35).toFixed(3)})`);
+            cg.addColorStop(1, `rgba(${EDGE}, 0)`);
+            c.fillStyle = cg;
+            c.beginPath();
+            c.arc(ax, ay, coreR * 1.8, 0, Math.PI * 2);
+            c.fill();
+            // Estela de partículas: posiciones deterministas según t (suave, sin jank)
+            const sparks = fromBehind ? 10 : 7;
+            for (let k = 0; k < sparks; k++) {
+              const u = (t * (0.7 + boost * 0.55) + off + k * 0.11) % 1;
+              const wobble = Math.sin((t * 3.1 + k * 2.15 + off) * 1.4) * (0.01 + u * 0.016);
+              const sx = p[0] + wobble * (k % 2 === 0 ? 1 : -1);
+              const sy = p[1] - L * u * (fromBehind ? 1.15 : 1);
+              const sz = p[2] - L * 0.06 * u + Math.cos(t * 2.4 + k) * 0.006 * u;
+              const [px, py] = scr(xf([sx, sy, sz]));
+              const r = W * (0.18 + 0.55 * u);
+              const al = Math.pow(Math.sin(Math.PI * u), 1.15) * 0.42 * flameK * sm;
+              const g = c.createRadialGradient(px, py, 0, px, py, r);
+              g.addColorStop(0, `rgba(${CORE}, ${al.toFixed(3)})`);
+              g.addColorStop(0.45, `rgba(${MID}, ${(al * 0.45).toFixed(3)})`);
+              g.addColorStop(1, `rgba(${EDGE}, 0)`);
+              c.fillStyle = g;
+              c.beginPath();
+              c.arc(px, py, r, 0, Math.PI * 2);
+              c.fill();
+            }
+          };
+          const nozzle = (sg: number): S3V => [sg * vm.engineX, vm.nozY, 0];
+          plume(nozzle(-1), fromBehind ? 0.42 : 0.26, 0.048, 0.15);
+          plume(nozzle(1), fromBehind ? 0.42 : 0.26, 0.048, 0.72);
+          }
+          c.lineJoin = onDark ? "round" : "miter";
+          c.lineWidth = onDark ? 0.8 : 1.15;
+          for (const fc of visible) {
+            // pass 1: partes lejanas (detrás de las letras) · pass 2: partes cercanas (delante) · 0: todo
+            if ((pass === 1 && fc.near) || (pass === 2 && !fc.near)) continue;
+            c.beginPath();
+            fc.V.forEach((v, i) => {
+              const [px, py] = scr(v);
+              if (i === 0) c.moveTo(px, py);
+              else c.lineTo(px, py);
+            });
+            c.closePath();
+            // Todas las caras son 100% opacas (sólidas).
+            // En Interfaz (onDark): casco Tokyo Night oscuro + anillos/motores ámbar atómico.
+            // En Vacío / Datos: casco índigo Tokyo Night + acento cian/violeta/sakura.
+            const atomicOn = onDark;
+            // Reflejo holográfico sobre el casco del navío cuando el visor/holograma está proyectando (procK > 0)
+            const holoK = !atomicOn && procK > 0.03 ? Math.min(1, procK * 1.15) : 0;
+            const holoPulse = 0.72 + 0.28 * Math.sin(t * 2.8 + fc.hs * 4.5);
+            if (atomicOn && fc.kind === 3) {
+              const k = 0.88 + 0.28 * fc.lam;
+              c.fillStyle = `rgb(${s3clamp(251 * k + fc.spec * 50)}, ${s3clamp(132 * k + fc.spec * 42)}, ${s3clamp(38 * k + fc.spec * 25)})`;
+              c.strokeStyle = c.fillStyle;
+            } else if (atomicOn && fc.kind === 1) {
+              const k = 0.62 + 0.42 * fc.lam;
+              const acc = SHIP_ATOMIC;
+              const rgb = [0, 1, 2].map((i) => s3clamp((acc[i] * (1 - lensMix) + SHIP_INK[i] * lensMix) * k + fc.spec * 95));
+              c.fillStyle = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+              c.strokeStyle = `rgb(${s3clamp(rgb[0] * 0.72 + 254 * 0.28)}, ${s3clamp(rgb[1] * 0.72 + 215 * 0.28)}, ${s3clamp(rgb[2] * 0.72 + 170 * 0.28)})`;
+            } else if (atomicOn) {
+              const matK = fc.kind === 2 ? 0.76 : 1;
+              const k = (0.68 + 0.52 * fc.lam) * matK;
+              const hullBase = fc.kind === 2 ? SHIP_TOKYO_COLLAR : SHIP_TOKYO_DARK;
+              const rgb = [0, 1, 2].map((i) => s3clamp(hullBase[i] * k + fc.spec * 70 + fc.rim * 24));
+              c.fillStyle = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+              c.strokeStyle = `rgb(${s3clamp(rgb[0] * 1.12)}, ${s3clamp(rgb[1] * 1.12)}, ${s3clamp(rgb[2] * 1.12)})`;
+            } else {
+              // Vacío: metal perla/plata, sombreado plano continuo (sin cuantizar: no parpadea) + degradé de reflejo y especular
+              const metal = fc.kind === 3 ? [214, 220, 228] : fc.kind === 2 ? [168, 176, 188] : fc.kind === 1 ? [196, 203, 213] : [206, 213, 222];
+              const k = 0.5 + 0.5 * fc.lam;
+              const hi = [0, 1, 2].map((i) => s3clamp(metal[i] * (k + 0.16) + fc.rim * 26 + fc.spec * 60));
+              const lo = [0, 1, 2].map((i) => s3clamp(metal[i] * (k - 0.2) + fc.rim * 12 + fc.spec * 40));
+              let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+              for (const v of fc.V) {
+                const [qx, qy] = scr(v);
+                if (qx < minX) minX = qx;
+                if (qx > maxX) maxX = qx;
+                if (qy < minY) minY = qy;
+                if (qy > maxY) maxY = qy;
+              }
+              const mg = c.createLinearGradient(minX, minY, maxX + 0.01, maxY + 0.01);
+              mg.addColorStop(0, `rgb(${hi[0]}, ${hi[1]}, ${hi[2]})`);
+              mg.addColorStop(1, `rgb(${lo[0]}, ${lo[1]}, ${lo[2]})`);
+              c.fillStyle = mg;
+              c.strokeStyle = "rgb(104, 114, 128)";
+            }
+            c.fill();
+            c.stroke();
+            if (fxOrange > 0.01) {
+              // Mutación: los paneles viran al naranja de la nave de Interfaz, cada uno a su ritmo
+              const ob = Math.min(1, fxOrange * (0.55 + 0.6 * fc.hs));
+              const ko = 0.85 + 0.3 * fc.lam;
+              c.fillStyle = `rgba(${s3clamp(251 * ko)}, ${s3clamp(146 * ko)}, ${s3clamp(60 * ko)}, ${(ob * 0.94 * sm).toFixed(3)})`;
+              c.strokeStyle = c.fillStyle;
+              c.fill();
+              c.stroke();
+            }
+          }
+          if (fxOrange > 0.02 && pass !== 2) {
+            // Halo naranja al mutar
+            const [hx, hy] = scr(xf([0, 0.1, 0]));
+            const hr = fs * s * (0.3 + 0.35 * fxOrange);
+            const hg = c.createRadialGradient(hx, hy, 0, hx, hy, hr);
+            hg.addColorStop(0, `rgba(254, 215, 170, ${(0.38 * fxOrange * sm).toFixed(3)})`);
+            hg.addColorStop(0.5, `rgba(251, 146, 60, ${(0.2 * fxOrange * sm).toFixed(3)})`);
+            hg.addColorStop(1, "rgba(249, 115, 22, 0)");
+            c.fillStyle = hg;
+            c.beginPath();
+            c.arc(hx, hy, hr, 0, Math.PI * 2);
+            c.fill();
+          }
+
+          if (fromBehind && pass !== 1) {
+            // Toberas facetadas: interior con profundidad, núcleo tenue recortado al hexágono, estela cónica corta
+            const vmN = shipVariantMetrics(shipVariant);
+            const burnN = 0.92 + boost * 0.2;
+            const hexRing = (x: number, y: number, z: number, r: number): [number, number][] => {
+              const pts: [number, number][] = [];
+              for (let i = 0; i < 6; i++) {
+                const a = (Math.PI * 2 * i) / 6 + Math.PI / 6;
+                pts.push(scr(xf([x + Math.cos(a) * r, y, z + Math.sin(a) * r * 0.72])));
+              }
+              return pts;
+            };
+            const pathHex = (pts: [number, number][]) => {
+              c.beginPath();
+              c.moveTo(pts[0][0], pts[0][1]);
+              for (let i = 1; i < 6; i++) c.lineTo(pts[i][0], pts[i][1]);
+              c.closePath();
+            };
+            for (const sg of [-1, 1]) {
+              const cxn = sg * vmN.engineX;
+              const y0 = vmN.nozY;
+              const Lm = 0.035 * (1 + boost * 0.3);
+              for (let i = 2; i >= 1; i--) {
+                const u = i / 2;
+                const pts = hexRing(cxn, y0 - Lm * u, 0, 0.013 * (1 + 0.25 * u));
+                const al = 0.11 * Math.pow(1 - u, 1.2) * burnN * sm;
+                pathHex(pts);
+                c.fillStyle = `rgba(196, 214, 236, ${al.toFixed(3)})`;
+                c.fill();
+                c.strokeStyle = `rgba(214, 226, 242, ${(al * 0.7).toFixed(3)})`;
+                c.lineWidth = 0.7;
+                c.stroke();
+              }
+              const lip = hexRing(cxn, y0, 0.004, 0.022);
+              const inner = hexRing(cxn, y0, 0.004, 0.012);
+              pathHex(lip);
+              c.fillStyle = `rgba(36, 42, 54, ${(0.88 * sm).toFixed(3)})`;
+              c.fill();
+              const [ax, ay] = scr(xf([cxn, y0, 0.004]));
+              let rr = 2;
+              for (const [px, py] of inner) rr = Math.max(rr, Math.hypot(px - ax, py - ay));
+              c.save();
+              pathHex(inner);
+              c.clip();
+              const cg = c.createRadialGradient(ax, ay, 0, ax, ay, rr);
+              cg.addColorStop(0, `rgba(248, 252, 255, ${(0.62 * burnN * sm).toFixed(3)})`);
+              cg.addColorStop(0.5, `rgba(186, 208, 232, ${(0.32 * burnN * sm).toFixed(3)})`);
+              cg.addColorStop(1, `rgba(72, 88, 110, ${(0.18 * sm).toFixed(3)})`);
+              c.fillStyle = cg;
+              c.fill();
+              c.restore();
+              pathHex(lip);
+              c.strokeStyle = `rgba(168, 180, 198, ${(0.72 * sm).toFixed(3)})`;
+              c.lineWidth = 1;
+              c.stroke();
+            }
+          }
+
+          if (pass !== 1) {
+          // Baliza de la punta: respira en reposo; al procesar datos late en ráfagas, una por cada dron que sale (color del dron)
+          {
+            const [nx, ny] = scr(xf([0, 0.54, 0]));
+            shipNoseScr.x = nx;
+            shipNoseScr.y = ny;
+            shipNoseScr.ok = true;
+            const pk = procK;
+            // Latido lento y suave (≈0.7 Hz) y color que se funde despacio entre los de los drones: sin parpadeos secos ni anillos
+            const DRGB: [number, number, number][] = [
+              [56, 189, 248],
+              [167, 139, 250],
+              [244, 114, 182],
+              [52, 211, 153],
+            ];
+            const cp = (t * 0.22) % 4;
+            const ci = Math.floor(cp);
+            const cf = cp - ci;
+            const cm = cf * cf * (3 - 2 * cf);
+            const c0v = DRGB[ci % 4];
+            const c1v = DRGB[(ci + 1) % 4];
+            const mixc = (i: number) => Math.round(c0v[i] + (c1v[i] - c0v[i]) * cm);
+            const col = pk > 0.05 ? `${mixc(0)}, ${mixc(1)}, ${mixc(2)}` : "232, 236, 242";
+            const swell = 0.5 + 0.5 * Math.sin(t * 4.4);
+            const idle = 0.34;
+            const a = (idle * (1 - pk) + (0.5 + 0.28 * swell) * pk) * sm;
+            const r = fs * s * (0.04 + 0.014 * swell * pk);
+            const bg = c.createRadialGradient(nx, ny, 0, nx, ny, r * 2.4);
+            bg.addColorStop(0, `rgba(255, 255, 255, ${(a * 0.9).toFixed(3)})`);
+            bg.addColorStop(0.35, `rgba(${col}, ${(a * 0.55).toFixed(3)})`);
+            bg.addColorStop(1, `rgba(${col}, 0)`);
+            c.fillStyle = bg;
+            c.beginPath();
+            c.arc(nx, ny, r * 2.4, 0, Math.PI * 2);
+            c.fill();
+          }
+
+          // Luces de navegación: destellos irregulares en las puntas y la antena (personalidad, con cada luz a su ritmo)
+          const lightsVm = shipVariantMetrics(shipVariant);
+          const lights: { p: S3V; col: string; ph: number; rate: number }[] = [
+            { p: [-lightsVm.wingW, lightsVm.armEndY, 0], col: "220, 226, 232", ph: 0.0, rate: 0.82 },
+            { p: [lightsVm.wingW, lightsVm.armEndY, 0], col: "220, 226, 232", ph: 2.1, rate: 0.67 },
+            { p: [0, 0.3, 0.074], col: "255, 255, 255", ph: 4.2, rate: 1.1 },
+          ];
+          for (const L of lights) {
+            // Pulso lento y suave (sin doble destello): cada luz a su propio ritmo
+            const a = 0.42 * sm;
+            const [lx, ly2] = scr(xf(L.p));
+            const r = fs * s * 0.032;
+            const g = c.createRadialGradient(lx, ly2, 0, lx, ly2, r * 2.4);
+            g.addColorStop(0, `rgba(${L.col}, ${(a * 0.8).toFixed(3)})`);
+            g.addColorStop(0.4, `rgba(${L.col}, ${(a * 0.3).toFixed(3)})`);
+            g.addColorStop(1, `rgba(${L.col}, 0)`);
+            c.fillStyle = g;
+            c.beginPath();
+            c.arc(lx, ly2, r * 2.4, 0, Math.PI * 2);
+            c.fill();
+            c.fillStyle = `rgba(255, 255, 255, ${(a * 0.9).toFixed(3)})`;
+            c.beginPath();
+            c.arc(lx, ly2, r * 0.6, 0, Math.PI * 2);
+            c.fill();
+          }
+          }
+          c.restore();
+        }
+
+        // Alteración del espacio-tiempo: lienzo propio (más grande que el logo, bajo la nave) con una retícula que se curva
+        // alrededor de la nave, anillos gravitacionales con aberración cromática y espirales que giran.
+        const WPX = 110;
+        const WPY = 84;
+        const warpCanvas = document.createElement("canvas");
+        warpCanvas.setAttribute("aria-hidden", "true");
+        warpCanvas.style.cssText = "position:absolute;pointer-events:none;z-index:0;";
+        const wctx = warpCanvas.getContext("2d");
+        let warpW = 0;
+        let warpH = 0;
+        let warpDpr = 0;
+        let warpClear = true;
+        canvas.style.position = "relative";
+        canvas.style.zIndex = "1";
+        canvas.parentElement?.insertBefore(warpCanvas, canvas);
+
+        // Lienzo exclusivo para la nave 3D con amplio margen lateral e inferior:
+        // permite que la nave se acerque de verdad al sector explorado y se mueva libremente sin cortes.
+        const SPX = 440;
+        const SPY_TOP = 120;
+        const SPY_BOT = 340;
+        const shipCanvas = document.createElement("canvas");
+        shipCanvas.setAttribute("aria-hidden", "true");
+        shipCanvas.style.cssText = "position:absolute;pointer-events:none;z-index:2;";
+        const sctx = shipCanvas.getContext("2d");
+        let shipCW = 0;
+        let shipCH = 0;
+        let shipCDpr = 0;
+        canvas.parentElement?.appendChild(shipCanvas);
+        function prepShipCanvas() {
+          if (!sctx) return;
+          const sw = Math.round(w + SPX * 2);
+          const sh = Math.round(h + SPY_TOP + SPY_BOT);
+          if (sw !== shipCW || sh !== shipCH || dpr !== shipCDpr) {
+            shipCW = sw;
+            shipCH = sh;
+            shipCDpr = dpr;
+            shipCanvas.width = Math.floor(sw * dpr);
+            shipCanvas.height = Math.floor(sh * dpr);
+            shipCanvas.style.width = `${sw}px`;
+            shipCanvas.style.height = `${sh}px`;
+          }
+          shipCanvas.style.left = `${canvas.offsetLeft - SPX}px`;
+          shipCanvas.style.top = `${canvas.offsetTop - SPY_TOP}px`;
+          sctx.setTransform(1, 0, 0, 1, 0, 0);
+          sctx.clearRect(0, 0, shipCanvas.width, shipCanvas.height);
+          sctx.setTransform(dpr, 0, 0, dpr, SPX * dpr, SPY_TOP * dpr);
+        }
+        // Hover de la nave: solo un resplandor suave, sin anillos ni líneas circulares
+        function drawSpaceWarp(k: number, x: number, y: number, R: number, _tNow: number) {
+          if (!wctx) return;
+          const ww = Math.round(w + WPX * 2);
+          const wh = Math.round(h + WPY * 2);
+          if (ww !== warpW || wh !== warpH || dpr !== warpDpr) {
+            warpW = ww;
+            warpH = wh;
+            warpDpr = dpr;
+            warpCanvas.width = Math.floor(ww * dpr);
+            warpCanvas.height = Math.floor(wh * dpr);
+            warpCanvas.style.width = `${ww}px`;
+            warpCanvas.style.height = `${wh}px`;
+            warpClear = false;
+          }
+          warpCanvas.style.left = `${canvas.offsetLeft - WPX}px`;
+          warpCanvas.style.top = `${canvas.offsetTop - WPY}px`;
+          wctx.setTransform(1, 0, 0, 1, 0, 0);
+          wctx.clearRect(0, 0, warpCanvas.width, warpCanvas.height);
+          if (k <= 0.02) {
+            warpClear = true;
+            return;
+          }
+          warpClear = false;
+          wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          const cx = x + WPX;
+          const cy = y + WPY;
+          const maxR = R * (1.2 + 0.5 * k);
+          // Halo difuso sin contorno: se percibe al pasar el mouse, sin dibujar líneas
+          const hg = wctx.createRadialGradient(cx, cy, 0, cx, cy, maxR);
+          hg.addColorStop(0, `rgba(125, 211, 252, ${(0.16 * k).toFixed(3)})`);
+          hg.addColorStop(0.55, `rgba(56, 189, 248, ${(0.07 * k).toFixed(3)})`);
+          hg.addColorStop(1, "rgba(56, 189, 248, 0)");
+          wctx.fillStyle = hg;
+          wctx.fillRect(cx - maxR, cy - maxR * 0.85, maxR * 2, maxR * 1.7);
+        }
+
+        // Sin ondas expansivas: la construcción no dibuja anillos
+        function drawShipCue(_c: CanvasRenderingContext2D, _x: number, _y: number, _s: number, _fs: number, a: number, _tNow: number) {
+          if (a <= 0.01) return;
+        }
+
+        // ── A R [Q] como retícula de puntos volumétrica (mismo lenguaje que el suelo de puntos) ──
+        // Cada letra es una malla regular de puntos en varias capas de profundidad; el volumen nace del paralaje
+        // entre capas al mover el mouse, y un destello cian recorre la palabra.
+        type LatDot = {
+          x: number;
+          y: number;
+          z: number;
+          r: number;
+          ph: number;
+          letter: number;
+          sx: number;
+          sy: number;
+          ox: number;
+          oy: number;
+          vx: number;
+          vy: number;
+        };
+        let lat: LatDot[] = [];
+        let latKey = "";
+        let latYaw = 0;
+        let latPitch = 0;
+        let latHover = 0;
+        document.fonts?.ready?.then(() => {
+          latKey = "";
+        });
+        function buildLattice(aFs: number, aY: number) {
+          const key = `${w}x${h}:arq114`;
+          if (key === latKey) return;
+          latKey = key;
+          const ss = 2;
+          const off = document.createElement("canvas");
+          off.width = Math.floor(w * ss);
+          off.height = Math.floor(h * ss);
+          const o = off.getContext("2d", { willReadFrequently: true });
+          if (!o) return;
+          o.setTransform(ss, 0, 0, ss, 0, 0);
+          o.fillStyle = "#000";
+          o.textAlign = "center";
+          o.textBaseline = "middle";
+          o.font = `700 ${aFs}px "Space Grotesk", "Manrope", sans-serif`;
+          o.fillText("A", letterX(1), aY);
+          o.fillText("R", letterX(2), aY);
+          o.fillText("Q", letterX(3), aY);
+          const data = o.getImageData(0, 0, off.width, off.height).data;
+          const at = (px: number, py: number) => {
+            const ix = Math.round(px * ss);
+            const iy = Math.round(py * ss);
+            if (ix < 0 || iy < 0 || ix >= off.width || iy >= off.height) return 0;
+            return data[(iy * off.width + ix) * 4 + 3];
+          };
+          const st = isMobile ? 1.7 : 1.25;
+          const out: LatDot[] = [];
+          const hash = (a: number, b: number) => Math.abs(Math.sin(a * 12.9898 + b * 78.233) * 43758.5453) % 1;
+          const mid12 = (letterX(1) + letterX(2)) / 2;
+          const mid23 = (letterX(2) + letterX(3)) / 2;
+          const push = (x: number, y: number, z: number, r: number, letter: number, hs: number) => {
+            out.push({
+              x,
+              y,
+              z,
+              r,
+              ph: hs * Math.PI * 2,
+              letter,
+              sx: (hs - 0.5) * 120,
+              sy: (hash(y, x) - 0.5) * 80,
+              ox: 0,
+              oy: 0,
+              vx: 0,
+              vy: 0,
+            });
+          };
+          for (let y = aY - aFs * 0.62; y <= aY + aFs * 0.62; y += st) {
+            for (let x = letterX(1) - aFs * 0.7; x <= letterX(3) + aFs * 0.7; x += st) {
+              if (at(x, y) < 110) continue;
+              const edge = at(x - st, y) < 110 || at(x + st, y) < 110 || at(x, y - st) < 110 || at(x, y + st) < 110;
+              const letter = x < mid12 ? 1 : x < mid23 ? 2 : 3;
+              const hs = hash(x, y);
+              push(x, y, -2, 0.85, letter, hs); // capa de fondo: relleno con cuerpo
+              if (edge || hs > 0.42) push(x, y, -1, 1.0, letter, hs); // capa media
+              push(x, y, 0, edge ? 1.35 : 1.1, letter, hs); // capa frontal
+              if (edge) push(x, y, 1, 1.15, letter, hs); // filo hacia el espectador
+            }
+          }
+          out.sort((a, b) => a.z - b.z);
+          lat = out;
+        }
+
+        // Paleta cuantizada de la retícula: evita construir strings rgba por punto en cada frame
+        const latColCache = new Map<number, string>();
+        function latCol(tone: number, a: number) {
+          const q = Math.min(255, Math.max(0, (a * 255) | 0));
+          const key = tone * 256 + q;
+          let s = latColCache.get(key);
+          if (s === undefined) {
+            // tone: 0 fondo, 1 media, 2 frontal, 3 filo, 4 brillo
+            if (tone === 0) s = `rgba(120, 130, 144, ${(q / 255).toFixed(3)})`;
+            else if (tone === 1) s = `rgba(71, 82, 98, ${(q / 255).toFixed(3)})`;
+            else if (tone === 2) s = `rgba(38, 47, 60, ${(q / 255).toFixed(3)})`;
+            else if (tone === 3) s = `rgba(24, 31, 42, ${(q / 255).toFixed(3)})`;
+            else s = `rgba(100, 112, 128, ${(q / 255).toFixed(3)})`;
+            latColCache.set(key, s);
+          }
+          return s;
+        }
+        function latColQ(tone: number, a: number) {
+          const q = Math.min(255, Math.max(0, (a * 255) | 0));
+          const key = 5 * 256 + tone * 256 + q;
+          let s = latColCache.get(key);
+          if (s === undefined) {
+            if (tone === 0) s = `rgba(120, 130, 144, ${(q / 255).toFixed(3)})`;
+            else if (tone === 1) s = `rgba(71, 82, 98, ${(q / 255).toFixed(3)})`;
+            else if (tone === 2) s = `rgba(38, 47, 60, ${(q / 255).toFixed(3)})`;
+            else s = `rgba(24, 31, 42, ${(q / 255).toFixed(3)})`;
+            latColCache.set(key, s);
+          }
+          return s;
+        }
+        function drawLattice(c: CanvasRenderingContext2D, aFs: number, aY: number, tNow: number) {
+          buildLattice(aFs, aY);
+          // Las letras se arman en cascada: A → R → Q, cada una con su propia curva
+          const letterEase = (letter: number) => {
+            const delay = (letter - 1) * 0.13;
+            const u = Math.min(1, Math.max(0, (intro - delay) / (1 - delay)));
+            return u * u * (3 - 2 * u);
+          };
+          // Letras sólidas: nunca se rompen. Hover por letra: escala leve + barrido de datos.
+          latYaw += (0 - latYaw) * 0.16;
+          latPitch += (0 - latPitch) * 0.16;
+          const hitHalfX = aFs * 0.52;
+          const hitHalfY = aFs * 0.5;
+          let overAny = false;
+          for (let li = 1; li <= 3; li++) {
+            const over =
+              pointer.active &&
+              Math.abs(pointer.x - letterX(li)) < hitHalfX &&
+              Math.abs(pointer.y - aY) < hitHalfY;
+            if (over) overAny = true;
+            letterHov[li] += ((over ? 1 : 0) - letterHov[li]) * 0.16;
+          }
+          canvas.style.cursor = overAny ? "pointer" : "default";
+          latHover += ((overAny ? 1 : 0) - latHover) * 0.14;
+          c.save();
+          c.font = `700 ${aFs}px "Space Grotesk", "Manrope", sans-serif`;
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          for (let li = 1; li <= 3; li++) {
+            const ch = li === 1 ? "A" : li === 2 ? "R" : "Q";
+            const lx = letterX(li);
+            const hv = letterHov[li];
+            const sc = 1 + hv * 0.07;
+            c.save();
+            c.translate(lx, aY);
+            c.scale(sc, sc);
+            c.translate(-lx, -aY);
+            c.globalAlpha = Math.min(1, letterEase(li) * 1.05);
+            const bodyG = c.createLinearGradient(0, aY - aFs * 0.5, 0, aY + aFs * 0.5);
+            bodyG.addColorStop(0, "rgb(58, 68, 82)");
+            bodyG.addColorStop(1, "rgb(30, 38, 50)");
+            c.fillStyle = bodyG;
+            c.fillText(ch, lx, aY);
+            if (hv > 0.02) {
+              // Barrido de datos recortado a la glifa (la forma no cambia)
+              const scanU = ((tNow * 0.55 + li * 0.33) % 1.35) - 0.15;
+              const sy0 = aY - aFs * 0.52 + scanU * aFs * 1.08;
+              const band = aFs * 0.16;
+              const sg = c.createLinearGradient(0, sy0 - band, 0, sy0 + band);
+              sg.addColorStop(0, "rgba(226, 232, 240, 0)");
+              sg.addColorStop(0.5, `rgba(236, 242, 248, ${(0.42 * hv).toFixed(3)})`);
+              sg.addColorStop(1, "rgba(226, 232, 240, 0)");
+              c.fillStyle = sg;
+              c.fillText(ch, lx, aY);
+            }
+            c.restore();
+          }
+          c.restore();
+        }
+
+        // Marcas de esquina en A, R y Q; en la Q, arco incompleto fino (eco del ∅)
+        function drawLetterFrame(c: CanvasRenderingContext2D, x: number, aY: number, aFs: number, hv: number, withArc: boolean, tNow: number) {
+          const sc = 1 + hv * 0.07;
+          c.save();
+          c.translate(x, aY);
+          c.scale(sc, sc);
+          c.lineJoin = "miter";
+          c.lineCap = "butt";
+          c.beginPath();
+          pathLetterMarks(c, aFs);
+          c.fillStyle = `rgba(48, 56, 68, ${(0.62 + 0.3 * hv).toFixed(3)})`;
+          c.fill();
+          if (withArc) {
+            c.beginPath();
+            c.arc(0, 0, aFs * 0.62, -Math.PI * 0.16, Math.PI * 0.9);
+            c.strokeStyle = `rgba(90, 100, 114, ${(0.28 + 0.32 * hv).toFixed(3)})`;
+            c.lineWidth = 0.8;
+            c.stroke();
+          }
+          if (hv > 0.08) {
+            // Microdígitos de interfaz, fuera de la glifa
+            c.font = `500 ${Math.max(6, aFs * 0.09)}px "JetBrains Mono", monospace`;
+            c.fillStyle = `rgba(90, 104, 122, ${(0.35 * hv).toFixed(3)})`;
+            c.textAlign = "left";
+            c.textBaseline = "alphabetic";
+            const tag = ((Math.floor(tNow * 8) + Math.floor(x)) % 2 === 0) ? "01" : "10";
+            c.fillText(tag, aFs * 0.5, -aFs * 0.5);
+          }
+          c.restore();
+        }
+        function drawGlassBrackets(c: CanvasRenderingContext2D, qx: number, aY: number, aFs: number, qh: number, tNow: number) {
+          drawLetterFrame(c, qx, aY, aFs, qh, true, tNow);
+        }
+        function drawArqFrames(c: CanvasRenderingContext2D, aY: number, aFs: number, tNow: number) {
+          drawLetterFrame(c, letterX(1), aY, aFs, letterHov[1], false, tNow);
+          drawLetterFrame(c, letterX(2), aY, aFs, letterHov[2], false, tNow);
+          drawLetterFrame(c, letterX(3), aY, aFs, letterHov[3], true, tNow);
+        }
+
+        function buildParticles() {
+          const rect = canvas.parentElement?.getBoundingClientRect();
+          w = Math.max(360, Math.min(860, Math.floor(rect?.width || 640)));
+          h = Math.min(210, Math.max(150, Math.floor(w * 0.42)));
+          isMobile = window.innerWidth < 768 || isCoarse;
+          dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+          canvas.width = Math.floor(w * dpr);
+          canvas.height = Math.floor(h * dpr);
+          canvas.style.width = `${w}px`;
+          canvas.style.height = `${h}px`;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+          // Muestreo en doble resolución separado para la nave (Y) y la tipografía (A R [Q])
+          const ss = 2;
+          const off = document.createElement("canvas");
+          off.width = w * ss;
+          off.height = h * ss;
+          const octx = off.getContext("2d");
+          if (!octx) return;
+
+          const keepMerge = poseMerge;
+          const keepRise = poseRise;
+          poseMerge = 0;
+          poseRise = 0;
+
+          const nextDots: Dot[] = [];
+          const alphaAt = (data: Uint8ClampedArray, px: number, py: number) => {
+            const ix = Math.round(px * ss);
+            const iy = Math.round(py * ss);
+            if (ix < 0 || iy < 0 || ix >= w * ss || iy >= h * ss) return 0;
+            return data[(iy * w * ss + ix) * 4 + 3];
+          };
+
+          // 1) Pasada de la nave (Y)
+          octx.setTransform(ss, 0, 0, ss, 0, 0);
+          octx.clearRect(0, 0, w, h);
+          octx.fillStyle = "#000";
+          const yPose = glyphPose(0, h * 0.44);
+          octx.save();
+          octx.translate(yPose.x, yPose.y);
+          applyShipTransform(octx, yPose.s);
+          traceStarshipY(octx, 0, 0, yFontSize());
+          octx.fill();
+          octx.restore();
+
+          const shipImg = octx.getImageData(0, 0, w * ss, h * ss).data;
+          const shipStep = isMobile ? 1.7 : 1.4;
+          for (let y = 0; y < h; y += shipStep) {
+            for (let x = 0; x < w; x += shipStep) {
+              const a = alphaAt(shipImg, x, y);
+              if (a > 80) {
+                const isEdge =
+                  alphaAt(shipImg, x - shipStep, y) < 80 ||
+                  alphaAt(shipImg, x + shipStep, y) < 80 ||
+                  alphaAt(shipImg, x, y - shipStep) < 80 ||
+                  alphaAt(shipImg, x, y + shipStep) < 80;
+                const isRearThruster = x > yPose.x + 8 && y < yPose.y - 2 && isEdge && Math.random() < 0.28;
+                const toneRoll = Math.random();
+                let tone = 0;
+                if (isRearThruster) tone = 5; // chispa ámbar de propulsor
+                else if (isEdge) tone = toneRoll < 0.7 ? 0 : 4; // borde obsidiana + acento cian
+                else if (toneRoll < 0.5) tone = 0;
+                else if (toneRoll < 0.8) tone = 1;
+                else tone = 2;
+
+                const tz = (Math.random() - 0.5) * (isEdge ? 6 : 10);
+                const angle = Math.random() * Math.PI * 2;
+                const spread = 85 + Math.random() * 170;
+                nextDots.push({
+                  tx: x,
+                  ty: y,
+                  tz,
+                  x: x + Math.cos(angle) * spread,
+                  y: y + Math.sin(angle) * spread * 0.55,
+                  z: tz + (Math.random() - 0.5) * 200,
+                  vx: 0,
+                  vy: 0,
+                  vz: 0,
+                  size: (isEdge ? 1.2 : 1.0) + Math.random() * 0.35,
+                  phase: Math.random() * Math.PI * 2,
+                  tone,
+                  alpha: isEdge ? 0.95 : 0.7 + Math.random() * 0.2,
+                  isQ: false,
+                  isShip: true,
+                  isEdge,
+                });
+              }
+            }
+          }
+
+          // 2) Pasada de A R [Q] en alta precisión
+          octx.setTransform(ss, 0, 0, ss, 0, 0);
+          octx.clearRect(0, 0, w, h);
+          octx.fillStyle = "#000";
+          fillYarqGlyphs(octx, h * 0.44, true, false);
+
+          const textImg = octx.getImageData(0, 0, w * ss, h * ss).data;
+          const qBoundary = (letterX(2) + letterX(3)) * 0.5;
+          const textStep = isMobile ? 1.5 : 1.25;
+          for (let y = Math.floor(h * 0.48); y < h; y += textStep) {
+            for (let x = 0; x < w; x += textStep) {
+              const a = alphaAt(textImg, x, y);
+              if (a > 85) {
+                const isQ = x >= qBoundary;
+                const isEdge =
+                  alphaAt(textImg, x - textStep, y) < 85 ||
+                  alphaAt(textImg, x + textStep, y) < 85 ||
+                  alphaAt(textImg, x, y - textStep) < 85 ||
+                  alphaAt(textImg, x, y + textStep) < 85;
+                const toneRoll = Math.random();
+                let tone = 0;
+                if (isQ) tone = toneRoll < 0.72 ? 4 : 3;
+                else tone = toneRoll < 0.74 ? 0 : 1;
+
+                const tz = (Math.random() - 0.5) * 8;
+                const angle = Math.random() * Math.PI * 2;
+                const spread = 70 + Math.random() * 140;
+                nextDots.push({
+                  tx: x,
+                  ty: y,
+                  tz,
+                  x: x + Math.cos(angle) * spread,
+                  y: y + Math.sin(angle) * spread * 0.55,
+                  z: tz + (Math.random() - 0.5) * 160,
+                  vx: 0,
+                  vy: 0,
+                  vz: 0,
+                  size: (isEdge ? 1.0 : 0.95) + Math.random() * 0.3,
+                  phase: Math.random() * Math.PI * 2,
+                  tone,
+                  alpha: isEdge ? 0.97 : 0.9 + Math.random() * 0.1,
+                  isQ,
+                  isShip: false,
+                  isEdge,
+                });
+              }
+            }
+          }
+
+          poseMerge = keepMerge;
+          poseRise = keepRise;
+          dots = nextDots;
+        }
+
+        // Métricas de layout cacheadas: sin forced reflow por frame
+        const cachedCanvasRect = { left: 0, top: 0, width: 0, height: 0 };
+        const ledeBlock = document.querySelector<HTMLElement>(".hero--sea .hero-copy-base");
+        let cachedLedeBottom = 0;
+        let layoutDirty = true;
+        const refreshLayoutMetrics = () => {
+          const r = canvas.getBoundingClientRect();
+          cachedCanvasRect.left = r.left;
+          cachedCanvasRect.top = r.top;
+          cachedCanvasRect.width = r.width;
+          cachedCanvasRect.height = r.height;
+          cachedLedeBottom = ledeBlock ? ledeBlock.getBoundingClientRect().bottom - r.top : 0;
+          layoutDirty = false;
+        };
+        const markLayoutDirty = () => {
+          layoutDirty = true;
+        };
+        window.addEventListener("scroll", markLayoutDirty, { passive: true });
+        window.addEventListener("resize", markLayoutDirty, { passive: true });
+
+        const onMove = (e: MouseEvent) => {
+          if (layoutDirty) refreshLayoutMetrics();
+          const lx = e.clientX - cachedCanvasRect.left;
+          const ly = e.clientY - cachedCanvasRect.top;
+          pointer.x = lx;
+          pointer.y = ly;
+          pointer.active = lx >= -40 && lx <= w + 40 && ly >= -40 && ly <= h + 40;
+        };
+        const onLeave = () => {
+          pointer.active = false;
+        };
+
+        window.addEventListener("mousemove", onMove, { passive: true });
+        canvas.parentElement?.addEventListener("mouseleave", onLeave, { passive: true });
+        window.addEventListener(
+          "resize",
+          () => {
+            buildParticles();
+            if (mode === "engineer") measureRise();
+          },
+          { passive: true }
+        );
+        buildParticles();
+
+        let lastTickMs = 0;
+        function tick() {
+          // dt real (en unidades de 60 Hz): la fluidez no depende de la tasa de refresco
+          const tickMs = performance.now();
+          const dtK = lastTickMs ? Math.min(2.6, Math.max(0.55, (tickMs - lastTickMs) / 16.667)) : 1;
+          lastTickMs = tickMs;
+          t += 0.018 * dtK;
+          // Entrada orgánica: la rampa arranca lenta y se asienta sin tajos (curva suave)
+          {
+            const introSpeed = intro < 0.55 ? 0.011 : intro < 0.85 ? 0.0165 : 0.0085;
+            intro = Math.min(1, intro + introSpeed * dtK);
+          }
+          solidMix += ((isSolid ? 1 : 0) - solidMix) * (1 - Math.pow(1 - 0.085, dtK));
+          // El acople arranca cuando el casco sólido ya está formado y se revierte al salir de Datos
+          const dockGoal = mode === "engineer" ? 1 : 0;
+          if (dockGoal === 1 && solidMix > 0.72) dockP = Math.min(1, dockP + 0.0125);
+          else if (dockGoal === 0) dockP = Math.max(0, dockP - 0.02);
+          poseMerge = ss01(0, 0.5, dockP);
+          poseRise = ss01(0.38, 1, dockP);
+          curRisePx = poseRise * riseMax;
+          // El avance horizontal arranca un poco después de la subida: la nave traza un arco hacia la esquina
+          curRiseX = ss01(0.12, 1, poseRise) * riseX;
+          if (triggerEl) {
+            triggerEl.style.transform =
+              curRisePx > 0.1 || curRiseX > 0.1
+                ? `translate3d(${curRiseX.toFixed(2)}px, ${(-curRisePx).toFixed(2)}px, 0)`
+                : "";
+          }
+          // Seguimiento: sensor enfocado en el mundo > cursor de la página. Se limita al área del logo.
+          const nowMs = performance.now();
+          const tS = nowMs / 1000;
+          const exploreFree = mode === "clean" && dockGoal === 0;
+          // Interfaz = modo recepción: la nave se planta junto a la A, sin rondar
+          const reception = mode === "color" && dockGoal === 0;
+          const restX = w * 0.5;
+          const restY = h * 0.44 + yOffset();
+          if (layoutDirty) refreshLayoutMetrics();
+          const rectLeft = cachedCanvasRect.left;
+          const rectTop = cachedCanvasRect.top;
+          let tgtX = 0;
+          let tgtY = 0;
+          let hasTgt = false;
+          if (shipFocus.active) {
+            tgtX = shipFocus.x - rectLeft;
+            tgtY = shipFocus.y - rectTop;
+            hasTgt = true;
+          } else if (pageMouse.active && !exploreFree) {
+            const mx = pageMouse.x - rectLeft;
+            const my = pageMouse.y - rectTop;
+            // El cursor solo hace MIRAR a la nave (rumbo); el vuelo lo lleva su patrulla
+            tgtX = mx;
+            tgtY = my;
+            // Sobre una montaña el haz llega a la cresta: la nave baja o sube a esa misma altura
+            if (lensHint && nowMs - lensHint.at < 400) tgtY = lensHint.y - rectTop;
+            hasTgt = true;
+          }
+          // En recepción la nave no sigue al cursor: queda plantada junto a la A
+          if (reception) hasTgt = false;
+          procK += (procTarget - procK) * 0.15;
+          if (shipNoseScr.ok) {
+            // Punta de la nave en coordenadas de pantalla: de ahí salen los drones
+            window.dispatchEvent(new CustomEvent("yarq:ship", { detail: { x: rectLeft + shipNoseScr.x, y: rectTop + shipNoseScr.y } }));
+          }
+          const shipX = restX + shipOff.x;
+          const shipY = restY + shipOff.y;
+          // En Vacío la nave patrulla dentro del ancho de ARQ, no todo el horizonte:
+          // el recorrido es corto y orgánico, y nunca se recorta contra el borde derecho.
+          const arqFs = arqFontSize();
+          const arqCy = h * 0.44 + arqOffsetY();
+          const arqW = letterX(3) - letterX(1);
+          const patrolCenter = (letterX(1) + letterX(3)) * 0.5 - letterX(0);
+          const patrolLane = Math.max(36, arqW * 0.46);
+          const maxRx = exploreFree
+            ? Math.max(150, Math.abs(patrolCenter) + patrolLane + 28)
+            : Math.min(w * 0.52, 240);
+          const arqPadX = arqFs * 0.22;
+          const arqPadY = arqFs * 0.18;
+          // Caja en espacio de offsets de la nave (shipOff): misma referencia que wantX/wantY
+          const arqBox = {
+            x0: letterX(1) - arqFs * 0.72 - arqPadX - restX,
+            x1: letterX(3) + arqFs * 0.72 + arqPadX - restX,
+            y0: arqCy - arqFs * 0.62 - arqPadY - restY,
+            y1: arqCy + arqFs * 0.62 + arqPadY - restY,
+          };
+          const shipR = yFontSize() * 0.22 * SHIP_PRESENCE;
+          // Franja segura: en Vacío la nave ronda SIEMPRE bajo ARQ (el subtítulo ya no está
+          // ahí, así que el hueco de abajo es suyo) y nunca sube al titular.
+          const localTop = 48 - restY;
+          const localBottom = h - 72 - restY;
+          const bandTopRaw = arqBox.y1 + shipR * 1.35; // banda clara de la caja ARQ: sin empujones
+          const bandBot = h + 150 - restY;
+          // La banda bajo ARQ entra suave al montar: la nave desciende desde su posa de Y
+          // sin saltos — el suelo avanza despacio y la nave lo sigue por el flanco.
+          const bandEase = ss01(0.25, 0.95, intro);
+          const bandTop = bandTopRaw * bandEase;
+          const lowY = exploreFree
+            ? Math.max(localTop, bandTop)
+            : Math.max(localTop, Math.min(-h * 0.24, localBottom - 60));
+          const maxDown = exploreFree
+            ? Math.max(lowY + 140, Math.min(bandBot, lowY + h * 0.95))
+            : reception
+              ? h * 0.62
+              : h * 0.34;
+          if (hasTgt) {
+            tgtX = Math.max(cachedCanvasRect.width * 0.08, Math.min(cachedCanvasRect.width * 0.92, tgtX));
+            tgtY = Math.max(cachedCanvasRect.height * 0.12, Math.min(cachedCanvasRect.height * 0.88, tgtY));
+          }
+          const clampX = (v: number) => Math.max(-maxRx, Math.min(maxRx, v));
+          const clampY = (v: number) => Math.max(lowY, Math.min(maxDown, v));
+          // Expulsa el objetivo de la caja ARQ (nunca pisar el logo).
+          // Siempre por los flancos (izq/der): un cruce vertical hacia abajo se convierte
+          // en un arco alrededor del logo en vez de un salto a través de las letras.
+          const keepOutArq = (x: number, y: number) => {
+            const hx = shipR * 1.15;
+            const hy = shipR * 0.95;
+            const x0 = arqBox.x0 - hx;
+            const x1 = arqBox.x1 + hx;
+            const y0 = arqBox.y0 - hy;
+            const y1 = arqBox.y1 + hy;
+            if (x <= x0 || x >= x1 || y <= y0 || y >= y1) return { x, y };
+            const dl = x - x0;
+            const dr = x1 - x;
+            return dl <= dr ? { x: x0, y } : { x: x1, y };
+          };
+          let wantX = 0;
+          let wantY = 0;
+          if (reception) {
+            // Recepción (Interfaz): planta la nave al lado de la A en forma de Y
+            // (punta abajo, patas arriba) y solo se mece suave — nada de rondas que estorben.
+            const parkX = letterX(1) - arqFs * 1.72 - letterX(0);
+            const parkY = arqCy - (h * 0.44 + yOffset()) + arqFs * 0.08;
+            // Mecedura mínima: animada, pero suave
+            wantX = parkX + Math.sin(tS * 0.32) * 3;
+            wantY = parkY + Math.cos(tS * 0.27) * 2.2;
+            // Sin volteretas en recepción: el giro se asienta
+            const restSpin = Math.round(shipSpin / (Math.PI * 2)) * Math.PI * 2;
+            shipSpin += (restSpin - shipSpin) * 0.05;
+            shipFlipTarget *= 0.9;
+          } else if (exploreFree) {
+            // Vacío: la nave queda de frente, centrada bajo la R, con un vaivén mínimo
+            const underR = letterX(2) - letterX(0);
+            const baseY = Math.min(maxDown, lowY + 108);
+            // Vaivén sutil de vuelo: roll/yaw se resuelven en el casco; aquí microdesplazamiento
+            const swayX = Math.sin(tS * 0.62) * 5.2 + Math.sin(tS * 1.17 + 0.8) * 2.2;
+            const swayY = Math.sin(tS * 0.48 + 0.35) * 3.0 + Math.cos(tS * 0.91) * 1.5;
+            wantX = clampX(underR + swayX);
+            wantY = clampY(baseY + swayY);
+          } else {
+            // Datos / acople: la nave espera centrada mientras el dock la absorbe
+            wantX = clampX(Math.sin(tS * 0.5) * 8);
+            wantY = clampY(Math.cos(tS * 0.42) * 6);
+          }
+          if (!exploreFree) {
+            const free = keepOutArq(wantX, wantY);
+            wantX = clampX(free.x);
+            wantY = clampY(free.y);
+          }
+          // El objetivo se suaviza: si el cursor o el sensor cambian de golpe, la nave no recibe un tirón
+          if (!shipWant.init) {
+            shipWant.x = wantX;
+            shipWant.y = wantY;
+            shipWant.init = true;
+          }
+          const wantK = 1 - Math.pow(1 - 0.06, dtK);
+          shipWant.x += (wantX - shipWant.x) * wantK;
+          shipWant.y += (wantY - shipWant.y) * wantK;
+          // Impulso con envolvente senoidal (arranque y final suaves)
+          let kickF = 0;
+          if (shipKick.age < 40) {
+            kickF = Math.sin((Math.PI * shipKick.age) / 40) / 25.5;
+            shipKick.age += 1;
+          }
+          // Resorte con inercia: arranca, se pasa un poco y se asienta (movimiento orgánico, no lineal)
+          const kSpring = (reception ? 0.012 : exploreFree ? 0.012 : hasTgt ? 0.0046 : 0.003) * dtK;
+          const damp = Math.pow(0.92, dtK);
+          shipVel.x = (shipVel.x + (shipWant.x - shipOff.x) * kSpring + shipKick.x * kickF) * damp;
+          shipVel.y = (shipVel.y + (shipWant.y - shipOff.y) * kSpring + shipKick.y * kickF) * damp;
+          const vMag = Math.hypot(shipVel.x, shipVel.y);
+          if (vMag > 4.5) {
+            shipVel.x *= 4.5 / vMag;
+            shipVel.y *= 4.5 / vMag;
+          }
+          shipOff.x = Math.max(-maxRx, Math.min(maxRx, shipOff.x + shipVel.x));
+          const nextOffY = shipOff.y + shipVel.y;
+          // Suelo elástico: empuja hacia la banda sin cortar el movimiento de golpe
+          if (nextOffY < lowY) shipVel.y += (lowY - nextOffY) * 0.14;
+          shipOff.y = Math.min(maxDown, nextOffY);
+          // Al cruzar de un lado a otro la nave gira despacio (media vuelta, sin latigazo).
+          // En el crucero de Vacío no hay volteretas: el rumbo se lee mejor sin giros bruscos.
+          const shipSide = shipOff.x >= 0 ? 1 : -1;
+          if (!exploreFree && lastShipSide && shipSide !== lastShipSide) shipFlipTarget += Math.PI;
+          lastShipSide = shipSide;
+          // Defensa final: el casco jamás se posa sobre el logo ARQ (en Vacío ya queda bajo la R)
+          if (!exploreFree) {
+            const free = keepOutArq(shipOff.x, shipOff.y);
+            if (free.x !== shipOff.x) {
+              shipVel.x *= 0.55;
+              shipOff.x += (free.x - shipOff.x) * 0.22;
+            }
+            if (free.y !== shipOff.y) {
+              shipVel.y *= 0.55;
+              shipOff.y += (free.y - shipOff.y) * 0.22;
+            }
+          }
+          // Perspectiva estable: la nave patrulla a una escala constante, sin
+          // encogerse ni desaparecer al llegar a los extremos.
+          const depthTgt = 1;
+          shipDepthScale += (depthTgt - shipDepthScale) * 0.05;
+          const shipSpeed = Math.hypot(shipVel.x, shipVel.y);
+          // En Vacío los motores quedan encendidos: se ve que la nave navega, no que flota
+          const boostTgt = Math.min(1, shipSpeed / 1.6 + (exploreFree ? 0.24 : 0));
+          shipBoost += (boostTgt - shipBoost) * 0.12;
+          // Alabeo según la velocidad lateral + voltereta ocasional
+          // Voltereta con resorte amortiguado: acelera y frena sin arrancar de golpe
+          // Sin volteretas ni giros de 180°: la patrulla mantiene el rumbo estable.
+          shipBack += (0 - shipBack) * 0.03;
+          shipFlipVel = (shipFlipVel + (shipFlipTarget - shipFlip) * 0.0024) * 0.9;
+          shipFlip += shipFlipVel;
+          const rollWant = exploreFree
+            ? Math.sin(tS * 0.45) * 0.05 + Math.sin(tS * 0.97 + 0.8) * 0.022
+            : Math.max(-0.7, Math.min(0.7, -shipVel.x * 0.28));
+          shipRoll += (rollWant - shipRoll) * 0.1;
+          if (exploreFree) {
+            shipFlipTarget *= 0.85;
+            shipSpin *= 0.9;
+          }
+          // Orientación: la punta apunta siempre al objetivo (cursor o sensor); sin objetivo, hacia donde se desplaza
+          // Si el objetivo está casi encima de la nave se conserva el rumbo: evita el latigazo al cruzar por el centro
+          const nearTgt = hasTgt && Math.hypot(tgtX - shipX, tgtY - shipY) < 22;
+          // En recepción la punta mira hacia abajo (patas arriba = forma de Y)
+          // En Vacío la nave mira de frente, sin apuntar al horizonte
+          const cruiseAimX = 0;
+          const cruiseAimY = 0;
+          const avx = reception ? 0 : nearTgt ? shipAim.x : hasTgt ? tgtX - shipX : exploreFree ? 0 : shipVel.x * 40;
+          const avy = reception ? 420 : nearTgt ? shipAim.y : hasTgt ? tgtY - shipY : exploreFree ? 0 : shipVel.y * 40;
+          // Suavizado en ángulo (no en vector): al cruzar al otro lado el vector pasaría por cero y el rumbo daría un latigazo
+          const avl = Math.hypot(avx, avy);
+          if (avl > 0.5) {
+            let dAng = Math.atan2(avy, avx) - shipAimAng;
+            dAng = Math.atan2(Math.sin(dAng), Math.cos(dAng));
+            shipAimAng += Math.max(-0.1, Math.min(0.1, dAng * 0.08));
+          }
+          shipAimLen += (avl - shipAimLen) * 0.1;
+          shipAim.x = Math.cos(shipAimAng) * shipAimLen;
+          shipAim.y = Math.sin(shipAimAng) * shipAimLen;
+          const aimLen = Math.hypot(shipAim.x, shipAim.y);
+          shipAimMag = Math.min(1, aimLen / (w * 0.4));
+          const aimWant = exploreFree ? 0 : hasTgt || reception ? 1 : Math.min(1, aimLen / 14);
+          shipAimW += (aimWant * (1 - ss01(0, 0.15, dockP)) - shipAimW) * 0.1;
+          fxK = 0;
+          fxO = 0;
+          fxSpin = 0;
+          fxRing = -1;
+          // Hover: solo pulso suave de aura espacial; no desarma el casco sólido
+          const hoverWant = pointer.active && mode !== "engineer" && intro > 0.9 ? 1 : 0;
+          hoverK += (hoverWant - hoverK) * 0.07;
+          let warpK = hoverK * 0.35;
+          if (mutStart >= 0) {
+            const u = (nowMs - mutStart) / 1800;
+            if (u >= 1) {
+              mutStart = -1;
+            } else {
+              const bell = Math.sin(Math.PI * u);
+              fxK = Math.max(fxK, Math.pow(bell, 1.4) * 0.62);
+              fxO = Math.max(fxO, Math.pow(bell, 0.7));
+              fxSpin = ss01(0.05, 0.95, u) * Math.PI * 2;
+              fxRing = u;
+              warpK = Math.max(warpK, bell);
+            }
+          }
+          // Construcción única al aparecer: se dispara cuando la nave ya se posó bajo el
+          // logo — nunca a media caída, para que no "desaparezca" en el aire.
+          if (!buildPlayed && intro > 0.9 && shipOff.y > bandTopRaw * 0.55) {
+            buildPlayed = true;
+            buildStart = nowMs;
+            buildSwapped = false;
+          }
+          if (buildStart >= 0) {
+            const u = (nowMs - buildStart) / 2200;
+            if (u >= 1) {
+              buildStart = -1;
+            } else {
+              // Presentación sutil: los paneles apenas se separan y se asientan,
+              // sin el salto de la mutación completa
+              const bell = Math.sin(Math.PI * u);
+              fxK = Math.max(fxK, Math.pow(bell, 1.6) * 0.2);
+              fxSpin = Math.max(fxSpin, ss01(0.1, 0.9, u) * 0.55);
+              fxRing = Math.max(fxRing, u * 0.85);
+              warpK = Math.max(warpK, bell * 0.4);
+              // En el punto medio se transiciona a otra nave, casi sin notarse
+              if (!buildSwapped && u > 0.45) {
+                buildSwapped = true;
+                shipVariant = (shipVariant + 1) % 3;
+              }
+            }
+          }
+          // En Vacío la proa no gira: queda de espaldas, mirando al horizonte
+          if (exploreFree) fxSpin = 0;
+          {
+            const wp = glyphPose(0, h * 0.44);
+            drawSpaceWarp(mode === "engineer" ? 0 : warpK, wp.x, wp.y, yFontSize() * wp.s * 0.5, tS);
+          }
+
+          const effLensTarget = mode === "engineer" ? 1 : lensTarget;
+          lensMix += (effLensTarget - lensMix) * 0.12;
+          const levY = Math.sin(t * 1.1) * 0.65 * solidMix;
+          const qCx = letterX(3);
+          const qCy = h * 0.44 + arqOffsetY() + levY;
+          const overQ =
+            pointer.active &&
+            Math.hypot(pointer.x - qCx, pointer.y - qCy) < arqFontSize() * 0.62;
+          qHover += ((overQ || mode === "engineer" ? 1 : 0) - qHover) * 0.14;
+          if (solidMix > 0.04) letterHov[3] = qHover;
+          ctx.clearRect(0, 0, w, h);
+          prepShipCanvas();
+          const shipC = sctx || ctx;
+
+          const fov = 420;
+          const cx = w * 0.5;
+          const cy = h * 0.5;
+          const spring = 0.022 + intro * 0.028 + solidMix * 0.14;
+          const particleVis = Math.max(0, 1 - solidMix * 1.25) * (1 - poseMerge);
+
+          if (particleVis > 0.02) {
+            const introE = intro * intro * (3 - 2 * intro);
+          const pv = particleVis * introE;
+            const ly = h * 0.44;
+            const yFs = yFontSize();
+            const aFs = arqFontSize();
+            const aY = ly + arqOffsetY();
+
+            // 1. Núcleo arquitectónico nítido bajo las partículas: le da carácter, volumen y lectura instantánea en Vacío
+            if (pv > 0.02) {
+              ctx.save();
+              ctx.globalAlpha = pv;
+
+              // La nave en Vacío es la misma nave blanca sólida de Interfaz (malla 3D), sin casco de partículas
+              const yPose0 = glyphPose(0, ly);
+              if (dockGoal === 0) {
+                // En Vacío queda derecha, sin girar sobre sí misma
+                const restSpin = 0;
+                shipSpin += (restSpin - shipSpin) * 0.16;
+              }
+              drawShipCue(shipC, yPose0.x, yPose0.y, yPose0.s, yFs, 1, t);
+
+              // A R Q como retícula de puntos volumétrica y corchetes de vidrio
+              drawLattice(ctx, aFs, aY, t);
+              drawArqFrames(ctx, aY, aFs, t);
+
+              // La nave 3D de Vacío (solidMix≈0): sección 4 no corre en este modo
+              if (solidMix <= 0.04) {
+                shipC.save();
+                shipC.globalAlpha = Math.min(1, Math.pow(intro, 1.6) * 1.05);
+                drawShip3D(shipC, yPose0.x, yPose0.y, yPose0.s, yFs, false, 0, 1, t, shipSpin + fxSpin, shipBoost, true, fxK, fxO, false, 0, false);
+                shipC.restore();
+              }
+
+              ctx.restore();
+            }
+
+          }
+
+          // Modo sólido: wordmark arquitectónico sobrio y único (Y escultórica + A R limpias + Q de precisión)
+          if (solidMix > 0.04) {
+            const sm = Math.min(1, solidMix);
+            const ly = h * 0.44 + levY;
+            const yFs = yFontSize();
+            const aFs = arqFontSize();
+            const aY = ly + arqOffsetY();
+            const gTop = ly + yOffset() - yFs * 0.3;
+            const gBot = aY + aFs * 0.55;
+            const onDark = mode === "color" && lensMix < 0.5;
+
+            // 1. Sombra proyectada única y sutil (profundidad limpia, sin extrusión caricaturesca ni propulsores)
+            ctx.save();
+            ctx.globalAlpha = sm * (onDark ? 0.32 : 0.12);
+            ctx.fillStyle = onDark ? "#020617" : "#0f172a";
+            ctx.save();
+            ctx.translate(0, 2.2);
+            fillYarqGlyphs(ctx, ly, true, false);
+            ctx.restore();
+            ctx.restore();
+
+            // 2. Cuerpo laminar limpio de Y + A R
+            if (hctx) {
+              const hw = Math.floor(w * dpr);
+              const hh = Math.floor(h * dpr);
+              if (hullCanvas.width !== hw || hullCanvas.height !== hh) {
+                hullCanvas.width = hw;
+                hullCanvas.height = hh;
+              }
+              hctx.save();
+              hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              hctx.globalCompositeOperation = "source-over";
+              hctx.clearRect(0, 0, w, h);
+              hctx.fillStyle = "#ffffff";
+              fillYarqGlyphs(hctx, ly, false, false);
+
+              hctx.globalCompositeOperation = "source-in";
+
+              const hullGrad = hctx.createLinearGradient(0, gTop, 0, gBot);
+              const hullStops = [0, 0.34, 0.58, 0.86, 1];
+              hullStops.forEach((pos, si) => {
+                const L = HULL_LIGHT[si];
+                const I = HULL_INK[si];
+                hullGrad.addColorStop(pos, mixRGB(L, I, lensMix));
+              });
+              hctx.fillStyle = hullGrad;
+              hctx.fillRect(0, 0, w, h);
+
+              // Reflejo laminar diagonal muy lento y sobrio (acabado aluminio / cerámica mate)
+              hctx.globalCompositeOperation = "source-atop";
+              const sheenA = 0.55 * (1 - lensMix * 0.65);
+              if (sheenA > 0.04) {
+                const scanX = ((t * 28) % (w + 320)) - 160;
+                const sheen = hctx.createLinearGradient(scanX - 70, gTop, scanX + 70, gBot);
+                sheen.addColorStop(0, "rgba(255, 255, 255, 0)");
+                sheen.addColorStop(0.5, `rgba(255, 255, 255, ${(0.28 * sheenA).toFixed(3)})`);
+                sheen.addColorStop(1, "rgba(255, 255, 255, 0)");
+                hctx.fillStyle = sheen;
+                hctx.fillRect(0, 0, w, h);
+              }
+              hctx.restore();
+
+              // Espesor isométrico de la nave: capas de casco apiladas hacia abajo, más oscuras al fondo
+              ctx.save();
+              ctx.restore();
+
+              ctx.save();
+              ctx.globalAlpha = sm;
+              ctx.drawImage(hullCanvas, 0, 0, w, h);
+
+              // Filete ultra-fino de precisión en el contorno
+              const rimGrad = ctx.createLinearGradient(0, gTop, 0, gBot);
+              rimGrad.addColorStop(0, mixRGB(RIM_LIGHT[0], RIM_INK[0], lensMix));
+              rimGrad.addColorStop(0.55, mixRGB(RIM_LIGHT[1], RIM_INK[1], lensMix));
+              rimGrad.addColorStop(1, mixRGB(RIM_LIGHT[2], RIM_INK[2], lensMix));
+              strokeYarqGlyphs(ctx, ly, rimGrad, false, false);
+
+              const yPose = glyphPose(0, ly);
+              // Al acoplarse: gira para salir hacia la esquina y al llegar se acomoda mirando al centro;
+              // al salir de Datos vuelve derecho sin volver a girar
+              if (dockGoal === 1) {
+                const spinA = ss01(0.3, 0.58, dockP);
+                const spinB = ss01(0.86, 1, dockP);
+                shipSpin = -2.9 * spinA - (Math.PI * 2 - 2.9) * spinB;
+              } else {
+                const restSpin = Math.round(shipSpin / (Math.PI * 2)) * Math.PI * 2;
+                shipSpin += (restSpin - shipSpin) * 0.14;
+                if (dockP <= 0.001 && Math.abs(restSpin - shipSpin) < 0.002) shipSpin = 0;
+              }
+              ctx.restore();
+            }
+
+            // 3. La Q arquitectónica de precisión: misma familia que YAR, con trama diagonal ultra-fina y acento limpio
+            const qPose = glyphPose(3, ly);
+            if (qctx && qPose.a > 0.02) {
+              const qw = Math.floor(w * dpr);
+              const qh = Math.floor(h * dpr);
+              if (qCanvas.width !== qw || qCanvas.height !== qh) {
+                qCanvas.width = qw;
+                qCanvas.height = qh;
+              }
+              qctx.save();
+              qctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              qctx.globalCompositeOperation = "source-over";
+              qctx.clearRect(0, 0, w, h);
+              qctx.textAlign = "center";
+              qctx.textBaseline = "middle";
+              qctx.font = `700 ${aFs}px "Space Grotesk", "Manrope", sans-serif`;
+              qctx.fillStyle = "#ffffff";
+              qctx.fillText("Q", qCx, aY);
+
+              // Gradiente sobrio: hielo/acero luminoso sobre oscuro, o cobalto-obsidiana en modo Q Data
+              qctx.globalCompositeOperation = "source-in";
+              const qBaseGrad = qctx.createLinearGradient(0, aY - aFs * 0.45, 0, aY + aFs * 0.45);
+              if (mode === "engineer" || !onDark) {
+                qBaseGrad.addColorStop(0, "#0c4a6e");
+                qBaseGrad.addColorStop(0.55, "#0284c7");
+                qBaseGrad.addColorStop(1, "#0369a1");
+              } else {
+                qBaseGrad.addColorStop(0, "#e0f2fe");
+                qBaseGrad.addColorStop(0.52, "#7dd3fc");
+                qBaseGrad.addColorStop(1, "#38bdf8");
+              }
+              qctx.fillStyle = qBaseGrad;
+              qctx.fillRect(0, 0, w, h);
+
+              // Micro-trama diagonal de ingeniería (hairlines sutiles en vez de LEDs pixelados)
+              qctx.globalCompositeOperation = "source-atop";
+              qctx.strokeStyle =
+                mode === "engineer" || !onDark
+                  ? `rgba(224, 242, 254, ${(0.18 + qHover * 0.14).toFixed(3)})`
+                  : `rgba(15, 23, 42, ${(0.14 + qHover * 0.1).toFixed(3)})`;
+              qctx.lineWidth = 0.75;
+              const hatchStep = 5.5;
+              const hatchShift = (t * 8) % hatchStep;
+              qctx.beginPath();
+              for (let x = qCx - aFs; x <= qCx + aFs; x += hatchStep) {
+                qctx.moveTo(x + hatchShift, aY - aFs * 0.55);
+                qctx.lineTo(x + hatchShift - aFs * 0.45, aY + aFs * 0.55);
+              }
+              qctx.stroke();
+              qctx.restore();
+
+              ctx.save();
+              ctx.globalAlpha = sm * qPose.a;
+              // La Q se encoge y se desliza hacia la Y al acoplarse
+              ctx.translate(qPose.x, qPose.y);
+              ctx.scale(qPose.s, qPose.s);
+              ctx.translate(-qCx, -aY);
+              if (!isMobile) {
+                ctx.shadowColor =
+                  mode === "engineer" || !onDark
+                    ? `rgba(2, 132, 199, ${(0.22 + qHover * 0.16).toFixed(3)})`
+                    : `rgba(56, 189, 248, ${(0.28 + qHover * 0.18).toFixed(3)})`;
+                ctx.shadowBlur = (8 + qHover * 5) * sm;
+              }
+              ctx.drawImage(qCanvas, 0, 0, w, h);
+              ctx.shadowBlur = 0;
+
+              // Contorno ultra-fino de precisión
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.font = `700 ${aFs}px "Space Grotesk", "Manrope", sans-serif`;
+              ctx.strokeStyle =
+                mode === "engineer" || !onDark
+                  ? `rgba(2, 132, 199, ${(0.45 + qHover * 0.35).toFixed(3)})`
+                  : `rgba(224, 242, 254, ${(0.55 + qHover * 0.35).toFixed(3)})`;
+              ctx.lineWidth = 0.75 + qHover * 0.3;
+              ctx.strokeText("Q", qCx, aY);
+
+              // Corchetes de la Q: [ Q ] siempre presentes, más nítidos al pasar el mouse y en Datos
+              ctx.fillStyle =
+                mode === "engineer" || !onDark
+                  ? `rgba(48, 56, 68, ${((0.7 + qHover * 0.22) * sm).toFixed(3)})`
+                  : `rgba(226, 232, 240, ${((0.62 + qHover * 0.28) * sm).toFixed(3)})`;
+              ctx.save();
+              ctx.translate(qCx, aY);
+              ctx.beginPath();
+              pathQBrackets(ctx, aFs);
+              ctx.fill();
+              ctx.restore();
+              ctx.restore();
+            }
+
+            // 4. Nave 3D siempre dibujada en su lienzo ampliado (encima de A, R y [Q], 100% sólida y sin cortes)
+            const yShip = glyphPose(0, ly);
+            const flying = dockGoal === 1 || dockP > 0.02 ? Math.sin(Math.min(1, dockP) * Math.PI) : 0;
+            const useAtomic = mode === "color";
+            shipC.save();
+            shipC.globalAlpha = exploreFree ? Math.min(1, Math.pow(intro, 1.6) * 1.05) : 1;
+            drawShip3D(
+              shipC,
+              yShip.x,
+              yShip.y,
+              yShip.s * (reception ? 0.62 : 1),
+              yFs,
+              useAtomic,
+              useAtomic ? 0 : lensMix,
+              1,
+              t,
+              shipSpin + fxSpin + shipBack,
+              Math.max(flying, shipBoost * (1 - dockP), useAtomic ? 0.35 : 0),
+              !useAtomic && flying < 0.05,
+              fxK,
+              fxO,
+              !exploreFree,
+              0,
+              false
+            );
+            if (fxRing >= 0 && mode !== "engineer") drawShipCue(shipC, yShip.x, yShip.y, yShip.s, yFs, 1, t);
+            // Recepción: rótulo que parpadea, como una antena recibiendo datos
+            if (reception && dockP < 0.02) {
+              const blink = 0.5 + 0.5 * Math.sin(tS * 2.3);
+              shipC.save();
+              shipC.globalAlpha = 0.3 + 0.55 * blink;
+              shipC.font = `500 ${Math.max(7.5, yFs * 0.07).toFixed(1)}px "JetBrains Mono", ui-monospace, monospace`;
+              shipC.textAlign = "center";
+              shipC.textBaseline = "top";
+              shipC.fillStyle = "rgba(125, 211, 252, 0.95)";
+              shipC.fillText("RECEPCIÓN DE DATOS", yShip.x, yShip.y + yFs * yShip.s * 0.42);
+              shipC.restore();
+            }
+            shipC.restore();
+
+            // Una vez acoplada, solo la Y (círculo pequeño) responde al clic para volver
+            const wantClip = mode === "engineer" && dockP > 0.9;
+            if (triggerEl && wantClip !== clipOn) {
+              clipOn = wantClip;
+              triggerEl.style.clipPath = wantClip ? `circle(34px at 50% ${Math.round(yShip.y)}px)` : "";
+            }
+          }
+          if (clipOn && mode !== "engineer" && triggerEl) {
+            clipOn = false;
+            triggerEl.style.clipPath = "";
+          }
+
+          if (inView && !document.hidden) {
+            raf = requestAnimationFrame(tick);
+          } else {
+            raf = 0;
+          }
+        }
+
+        const startLoop = () => {
+          if (raf || !inView || document.hidden) return;
+          raf = requestAnimationFrame(tick);
+        };
+        const stopLoop = () => {
+          if (raf) {
+            cancelAnimationFrame(raf);
+            raf = 0;
+          }
+        };
+
+        startLoop();
+
+        if ("IntersectionObserver" in window) {
+          const io = new IntersectionObserver(
+            (entries) => {
+              inView = entries[0]?.isIntersecting ?? true;
+              if (inView) startLoop();
+              else stopLoop();
+            },
+            { rootMargin: "120px 0px" }
+          );
+          io.observe(canvas.parentElement || canvas);
+        }
+
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden) stopLoop();
+          else startLoop();
+        });
+      });
+    };
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(startAll);
+    } else {
+      startAll();
+    }
+  }
+</script>
+
+<style>
+  .yarq-3d {
+    position: relative;
+    z-index: 20;
+    width: min(100%, 720px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-inline: auto;
+  }
+
+  .yarq-3d__canvas {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    cursor: pointer;
+  }
+
+  .yarq-3d__fallback {
+    display: none;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: clamp(3.4rem, 9vw, 6rem);
+    line-height: 0.95;
+    letter-spacing: 0.18em;
+    background: linear-gradient(120deg, #09101a 8%, #0284c7 52%, #7c3aed 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .yarq-3d__canvas {
+      display: none;
+    }
+    .yarq-3d__fallback {
+      display: block;
+    }
+  }
+</style>

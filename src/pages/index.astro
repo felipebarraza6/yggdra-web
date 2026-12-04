@@ -2,6 +2,7 @@
 import BaseLayout from "../layouts/BaseLayout.astro";
 import DataSea3D from "../components/DataSea3D.astro";
 import YarqParticleTitle from "../components/YarqParticleTitle.astro";
+import HeroSigil from "../components/HeroSigil.astro";
 import AbyssArchitecture from "../components/AbyssArchitecture.astro";
 import { counts } from "../lib/data";
 import {
@@ -31,7 +32,7 @@ function isExternal(piece: (typeof showcase)[number]) {
         <div class="hero-copy-stack">
           <div class="hero-copy-base">
             <h1 class="hero-headline hero-stagger hero-stagger--1">
-              Damos estructura al <span class="hero-sigil">∅</span>
+              Damos estructura al <HeroSigil />
             </h1>
             <p class="lede hero-stagger hero-stagger--2">{brand.lede}</p>
             <div class="hero-mark-lockup">
@@ -39,7 +40,7 @@ function isExternal(piece: (typeof showcase)[number]) {
             </div>
           </div>
           <div class="hero-copy-dark-lens" data-hero-dark-lens aria-hidden="true">
-            <span class="hero-headline">Damos estructura al <span class="hero-sigil">∅</span></span>
+            <span class="hero-headline">Damos estructura al <HeroSigil /></span>
             <span class="lede">{brand.lede}</span>
             <span class="hero-mark-slot hero-mark-lockup" aria-hidden="true"></span>
           </div>

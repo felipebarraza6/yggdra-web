@@ -30,6 +30,8 @@
       let lastFrameMs = 0;
       let lowQuality = false;
       const lastLensPt = { x: 0, y: 0, ridge: false };
+      // 1 en Vacío (el piso es un camino), 0 en Interfaz (vuelve el mar de olas)
+      let pathMix = 0;
       let intro = reduce ? 1 : 0;
       let dive = 0;
       let diveTarget = 0;
@@ -61,6 +63,8 @@
         reveal: 0,
         deploy: 0,
       };
+      let mouseMovedAt = 0;
+      let idleMix = 1;
 
       let COLS = isMobile ? 38 : 72;
       let ROWS = isMobile ? 22 : 36;
@@ -75,19 +79,175 @@
         { x: 0.24, y: 0.28, rx: 92, ry: 18, speed: 0.000065 },
       ];
 
-      function mountainHeight(nx: number, seed: number, amp: number) {
+      function mountainHeight(nx: number, seed: number, amp: number, style = 0) {
         const valley = 0.28 + 0.72 * Math.pow(Math.abs(nx * 2 - 1), 1.18);
-        const ridge =
-          Math.sin(nx * 8.2 + seed) * 0.44 +
-          Math.sin(nx * 19.6 + seed * 1.8) * 0.28 +
-          Math.cos(nx * 37.4 + seed * 0.6) * 0.17 +
-          Math.sin(nx * 71.2 + seed * 2.3) * 0.09;
+        const st = ((Math.abs(Math.floor(seed * 10 + style * 3)) % 4) + 4) % 4;
+        let ridge = 0;
+        if (st === 0) {
+          ridge =
+            Math.sin(nx * 8.2 + seed) * 0.44 +
+            Math.sin(nx * 19.6 + seed * 1.8) * 0.28 +
+            Math.cos(nx * 37.4 + seed * 0.6) * 0.17 +
+            Math.sin(nx * 71.2 + seed * 2.3) * 0.09;
+        } else if (st === 1) {
+          const pk = Math.pow(Math.max(0, Math.sin(nx * 10.4 + seed)), 1.65);
+          ridge =
+            pk * 0.72 +
+            Math.sin(nx * 22.8 + seed * 1.4) * 0.22 +
+            Math.sin(nx * 58.0 + seed * 2.1) * 0.14 +
+            Math.cos(nx * 96.0 + seed * 0.7) * 0.07;
+        } else if (st === 2) {
+          const a = Math.sin(nx * 11.2 + seed);
+          const b = Math.sin(nx * 11.2 + seed + 1.55);
+          ridge =
+            Math.max(a, b) * 0.52 +
+            Math.min(a, b) * 0.22 +
+            Math.sin(nx * 28.4 + seed * 1.7) * 0.16 +
+            Math.sin(nx * 67.0 + seed * 2.4) * 0.1;
+        } else {
+          ridge =
+            Math.sin(nx * 7.4 + seed) * 0.36 +
+            Math.sin(nx * 16.8 + seed * 1.5) * 0.26 +
+            Math.sin(nx * 33.0 + seed * 0.9) * 0.2 +
+            Math.sin(nx * 64.5 + seed * 2.2) * 0.14 +
+            Math.sin(nx * 118.0 + seed * 1.1) * 0.08;
+        }
         return Math.max(0, 0.56 + ridge * 0.56) * valley * amp;
+      }
+      // Vacío: valle central; la X crece en perspectiva y las cumbres salen por los lados (sin fade)
+      const VOID_VALLEY = 0.11;
+      function voidMtnSpread(phase: number) {
+        return 1 / Math.max(0.18, 1 - 0.82 * Math.pow(phase, 1.08));
+      }
+      function voidMtnGate(nx: number) {
+        const au = Math.abs(nx - 0.5);
+        if (au <= VOID_VALLEY) return 0;
+        const x = Math.min(1, Math.max(0, (au - VOID_VALLEY) / 0.07));
+        return x * x * (3 - 2 * x);
+      }
+      function voidMtnPoint(
+        nx: number,
+        seed: number,
+        amp: number,
+        phase: number,
+        coastY: number,
+        yOff: number,
+        parShift: number,
+        style = 0
+      ): { x: number; y: number; nx: number } {
+        const spread = voidMtnSpread(phase);
+        const sx = w * 0.5 + (nx - 0.5) * w * spread + parShift;
+        const hy =
+          Math.max(
+            mountainHeight(nx, seed, amp, style),
+            mountainHeight(nx, seed + 8.7, amp * 0.55, (style + 2) % 4)
+          ) * voidMtnGate(nx);
+        const [wx, wy] = expWarp(sx, coastY + yOff - hy, phase, coastY);
+        return { x: wx, y: wy, nx };
+      }
+      const VOID_MTN_WAVES = 7;
+      const VOID_MTN_SPEED = 0.09;
+      function voidMtnWave(k: number, nowT: number) {
+        const raw = nowT * VOID_MTN_SPEED + k / VOID_MTN_WAVES;
+        const phase = raw % 1;
+        const cycle = Math.floor(raw);
+        const rise = fxSmooth(0.0, 0.16, phase);
+        const seed = 1.6 + ((k * 7 + cycle * 3.17) % 23) * 1.41;
+        const style = ((Math.abs(Math.floor(seed * 10)) % 4) + 4) % 4;
+        const growth = 0.34 + 0.86 * Math.pow(phase, 0.82);
+        const amp = Math.min(350, h * 0.45) * growth * rise;
+        const yOff = -36 + phase * 52;
+        const parShift = expYaw * w * (0.012 + phase * 0.056);
+        return { phase, cycle, rise, seed, style, amp, yOff, parShift, growth };
+      }
+      function smoothRidge<T extends { x: number; y: number }>(pts: T[]): T[] {
+        if (pts.length < 3) return pts;
+        const out = pts.map((p) => ({ ...p }));
+        for (let pass = 0; pass < 1; pass++) {
+          const src = out.map((p) => ({ x: p.x, y: p.y }));
+          for (let i = 1; i < src.length - 1; i++) {
+            out[i].x = src[i - 1].x * 0.2 + src[i].x * 0.6 + src[i + 1].x * 0.2;
+            out[i].y = src[i - 1].y * 0.2 + src[i].y * 0.6 + src[i + 1].y * 0.2;
+          }
+        }
+        return out;
+      }
+      let mountainCrest = new Float32Array(0);
+      function crestYAt(x: number, coastY: number) {
+        const n = mountainCrest.length;
+        if (n < 2 || w < 1) return coastY;
+        const s = Math.max(0, Math.min(1, x / w)) * (n - 1);
+        const i = Math.floor(s);
+        const f = s - i;
+        const a = mountainCrest[i];
+        const b = mountainCrest[Math.min(n - 1, i + 1)];
+        return a + (b - a) * f;
       }
 
       function cellHash(gx: number, gy: number) {
         const n = Math.sin(gx * 127.1 + gy * 311.7) * 43758.5453;
         return n - Math.floor(n);
+      }
+      function fadeN(u: number) {
+        return u * u * u * (u * (u * 6 - 15) + 10);
+      }
+      function noise2(x: number, y: number) {
+        const x0 = Math.floor(x);
+        const y0 = Math.floor(y);
+        const fx = fadeN(x - x0);
+        const fy = fadeN(y - y0);
+        const n00 = cellHash(x0, y0);
+        const n10 = cellHash(x0 + 1, y0);
+        const n01 = cellHash(x0, y0 + 1);
+        const n11 = cellHash(x0 + 1, y0 + 1);
+        const a = n00 + (n10 - n00) * fx;
+        const b = n01 + (n11 - n01) * fx;
+        return a + (b - a) * fy;
+      }
+      function skyAboveMountainsPath(coastY: number) {
+        const steps = 200;
+        const crest = new Float32Array(steps + 1);
+        crest.fill(coastY);
+        const samples = 192;
+        for (let k = 0; k < VOID_MTN_WAVES; k++) {
+          const wv = voidMtnWave(k, t);
+          const { phase, rise, seed, style, amp, yOff, parShift } = wv;
+          if (rise < 0.02) continue;
+          const rawPts: { x: number; y: number; nx: number }[] = [];
+          for (let i = 0; i <= samples; i++) {
+            const nx = -0.08 + (i / samples) * 1.16;
+            rawPts.push(voidMtnPoint(nx, seed, amp, phase, coastY, yOff, parShift, style));
+          }
+          const pts = smoothRidge(rawPts);
+          let prevX = 0, prevY = coastY, hasPrev = false;
+          for (let i = 0; i < pts.length; i++) {
+            const wx = pts[i].x, wy = pts[i].y;
+            if (hasPrev) {
+              const x0 = Math.min(prevX, wx);
+              const x1 = Math.max(prevX, wx);
+              const i0 = Math.max(0, Math.floor((x0 / w) * steps) - 1);
+              const i1 = Math.min(steps, Math.ceil((x1 / w) * steps) + 1);
+              for (let si = i0; si <= i1; si++) {
+                const x = (si / steps) * w;
+                const u = Math.abs(wx - prevX) < 1e-6 ? 0 : (x - prevX) / (wx - prevX);
+                const y = prevY + (wy - prevY) * u;
+                if (y < crest[si]) crest[si] = y;
+              }
+            }
+            prevX = wx;
+            prevY = wy;
+            hasPrev = true;
+          }
+        }
+        mountainCrest = crest;
+        const p = new Path2D();
+        p.moveTo(-8, -8);
+        p.lineTo(-8, crest[0]);
+        for (let si = 0; si <= steps; si++) p.lineTo((si / steps) * w, crest[si]);
+        p.lineTo(w + 8, crest[steps]);
+        p.lineTo(w + 8, -8);
+        p.closePath();
+        return p;
       }
 
       let textSafe = {
@@ -298,8 +458,12 @@
         return { x: domeVx + (domeF * x3) / zc, y: domeCy - (domeF * yc) / zc, scale: 1 };
       }
 
-      // Calor suavizado por tramo de cordillera (4 capas × 97 muestras), por constelación y por astro
-      const mtnHeat: Float32Array[] = [0, 1, 2, 3].map(() => new Float32Array(97));
+      // Calor suavizado por tramo de cordillera (hasta 6 capas × 97 muestras), por constelación, astro y celdas LED
+      const mtnHeat: Float32Array[] = [0, 1, 2, 3, 4, 5].map(() => new Float32Array(193));
+      let skyCellHeat = new Float32Array(0);
+      let skyCellLed = new Float32Array(0);
+      let floorCellHeat = new Float32Array(0);
+      let floorRowLap = new Int32Array(0);
       const bodyHeat = [0, 0];
       const bodySpin = [0.6, 2.1];
 
@@ -604,10 +768,14 @@
         mouse.py = ly;
         mouse.active = lx >= 0 && lx <= w && ly >= 0 && ly <= h;
         mouse.tx = (lx / w - 0.5) * 2;
+        if (mouse.active && !fullReality && !engineerMode) {
+          pushEnvRipple(lx, ly, 0.72);
+        }
         if (mouse.sx < -1000) {
           mouse.sx = lx;
           mouse.sy = ly;
         }
+        mouseMovedAt = performance.now();
       };
 
       const onLeave = () => {
@@ -956,8 +1124,7 @@
         }
       }
 
-      // Bóveda celeste: paralelos y meridianos con la misma textura de puntos y líneas del mar. Es estática;
-      // solo se enciende donde pasa el cursor.
+      // Bóveda celeste: paralelos y meridianos continuos hasta el piso, con bloques LED interactivos al paso del cliente
       function drawSkyPlane(coastY: number) {
         const rows = skyGrid.length;
         const cols = skyGrid[0].length;
@@ -966,108 +1133,429 @@
           for (let cx = 0; cx < cols; cx++) {
             const p = skyGrid[rz][cx];
             const i = rz * cols + cx;
-            // Solo se descartan puntos bajo el horizonte o muy fuera en X; los que quedan
-            // sobre el borde superior siguen vivos para que las placas se cierren bien
-            if (p.x < -w * 0.6 || p.x > w * 1.6 || p.y > coastY - 4) continue;
+            // Nunca recortar antes de llegar a la costa/piso: incluimos hasta alt=0 (y = coastY)
+            if (p.x < -w * 1.4 || p.x > w * 2.4 || p.y > coastY + 3) continue;
             fade[i] = 1;
           }
         }
 
-        const LVL = [0.12, 0.18, 0.26, 0.34];
+        const LVL = [0.14, 0.2, 0.28, 0.36];
         const lv = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
         const vertSoft = new Path2D();
         const vertStrong = new Path2D();
+        const segVisible = (ax: number, ay: number, bx: number, by: number) =>
+          Math.max(ax, bx) >= -w * 0.25 && Math.min(ax, bx) <= w * 1.25 && Math.min(ay, by) <= coastY + 2;
+
         for (let rz = 0; rz < rows; rz++) {
+          const isHorizonRow = rz === rows - 1;
           for (let cx = 0; cx < cols - 1; cx++) {
             const i = rz * cols + cx;
-            const f = Math.min(fade[i], fade[i + 1]);
-            if (f < 0.04) continue;
+            if (fade[i] < 0.04 && fade[i + 1] < 0.04) continue;
             const a = skyGrid[rz][cx];
             const b = skyGrid[rz][cx + 1];
-            const lvl = Math.min(3, Math.floor(a.depthNorm * 4 * (0.4 + 0.6 * f)));
-            lv[lvl].moveTo(a.x, a.y);
-            lv[lvl].lineTo(b.x, b.y);
+            const ay = isHorizonRow ? coastY : a.y;
+            const by = isHorizonRow ? coastY : b.y;
+            if (!segVisible(a.x, ay, b.x, by)) continue;
+            const lvl = Math.min(3, Math.floor(a.depthNorm * 4));
+            lv[lvl].moveTo(a.x, ay);
+            lv[lvl].lineTo(b.x, by);
           }
           if (rz < rows - 1) {
+            const nextHorizon = rz + 1 === rows - 1;
             for (let cx = 0; cx < cols; cx += 1) {
               const i = rz * cols + cx;
               const j = (rz + 1) * cols + cx;
-              const f = Math.min(fade[i], fade[j]);
-              if (f < 0.04) continue;
-              const target = f > 0.6 ? vertStrong : vertSoft;
-              target.moveTo(skyGrid[rz][cx].x, skyGrid[rz][cx].y);
-              target.lineTo(skyGrid[rz + 1][cx].x, skyGrid[rz + 1][cx].y);
+              if (fade[i] < 0.04 && fade[j] < 0.04) continue;
+              const a = skyGrid[rz][cx];
+              const b = skyGrid[rz + 1][cx];
+              const by = nextHorizon ? coastY + 0.5 : b.y;
+              if (!segVisible(a.x, a.y, b.x, by)) continue;
+              const target = fade[i] > 0.6 && fade[j] > 0.6 ? vertStrong : vertSoft;
+              target.moveTo(a.x, a.y);
+              target.lineTo(b.x, by);
             }
           }
         }
 
         ctx.save();
         const ga0 = ctx.globalAlpha;
-        const rowGrad = ctx.createLinearGradient(0, 0, w, 0);
-        rowGrad.addColorStop(0, "rgba(6, 182, 212, 0.85)");
-        rowGrad.addColorStop(0.3, "rgba(2, 132, 199, 1)");
-        rowGrad.addColorStop(0.5, "rgba(14, 165, 233, 1)");
-        rowGrad.addColorStop(0.7, "rgba(6, 182, 212, 1)");
-        rowGrad.addColorStop(1, "rgba(6, 182, 212, 0.85)");
-        ctx.lineWidth = 0.95;
-        ctx.strokeStyle = rowGrad;
+        // Atmósfera: cielo gris perla con bruma densa hacia el horizonte (se lee como cielo, no como tablero)
+        const atmo = ctx.createLinearGradient(0, 0, 0, coastY);
+        atmo.addColorStop(0, "rgba(176, 184, 196, 0.16)");
+        atmo.addColorStop(0.5, "rgba(184, 190, 200, 0.09)");
+        atmo.addColorStop(1, "rgba(176, 182, 192, 0.14)");
+        ctx.globalAlpha = ga0;
+        ctx.fillStyle = atmo;
+        ctx.fillRect(0, 0, w, coastY);
+        // Luz cálida-blanca que nace en el centro del horizonte y se difunde a los lados
+        const lightR = Math.min(w * 0.85, 1100);
+        const lightG = ctx.createRadialGradient(w * 0.5, coastY, 8, w * 0.5, coastY, lightR);
+        lightG.addColorStop(0, "rgba(228, 224, 216, 0.16)");
+        lightG.addColorStop(0.18, "rgba(220, 218, 210, 0.08)");
+        lightG.addColorStop(0.42, "rgba(204, 208, 214, 0.04)");
+        lightG.addColorStop(1, "rgba(186, 194, 206, 0)");
+        ctx.fillStyle = lightG;
+        ctx.fillRect(0, 0, w, coastY);
+
+        // Malla y cubos solo en el cielo, por encima de la silueta de las montañas (nunca las atraviesan)
+        ctx.clip(skyAboveMountainsPath(coastY));
+
+        // Malla de la bóveda en gris pizarra, finísima; se pierde hacia el horizonte
+        ctx.lineWidth = 0.75;
+        ctx.strokeStyle = "rgb(112, 122, 138)";
         for (let k = 0; k < 4; k++) {
-          ctx.globalAlpha = ga0 * LVL[k];
+          ctx.globalAlpha = ga0 * LVL[k] * 0.62;
           ctx.stroke(lv[k]);
         }
-        ctx.strokeStyle = "rgba(15, 23, 42, 1)";
+        ctx.globalAlpha = ga0 * 0.1;
         ctx.lineWidth = 0.7;
-        ctx.globalAlpha = ga0 * 0.085;
         ctx.stroke(vertSoft);
         ctx.stroke(vertStrong);
         ctx.globalAlpha = ga0;
 
-        // Puntos/estrellas de la malla retirados: el cielo queda solo con la retícula de líneas
+        // Pulsos de energía que se expanden desde el centro por la malla de la bóveda
+        {
+          const ecx = w * 0.5;
+          const ecy = coastY;
+          ctx.save();
+          ctx.lineCap = "round";
+          for (let i = 0; i < 4; i++) {
+            const u = (t * 0.11 + i / 4) % 1;
+            const rad = 28 + u * Math.max(w, coastY) * 0.95;
+            const ea = 0.15 * (1 - u) * (1 - u) * ga0;
+            if (ea < 0.008) continue;
+            ctx.beginPath();
+            ctx.arc(ecx, ecy, rad, Math.PI, 0);
+            ctx.strokeStyle = `rgba(214, 210, 200, ${ea.toFixed(3)})`;
+            ctx.lineWidth = 1.1 + (1 - u) * 1.8;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(ecx, ecy, Math.max(8, rad * 0.985), Math.PI, 0);
+            ctx.strokeStyle = `rgba(168, 176, 188, ${(ea * 0.45).toFixed(3)})`;
+            ctx.lineWidth = 0.6;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
 
-        // Interacción digital: cada cuadro de la malla se enciende sutilmente al pasar el mouse
-        if (mouse.active) {
-          const HOVER_R = 120;
-          for (let rz = 0; rz < rows - 1; rz++) {
-            for (let cx = 0; cx < cols - 1; cx++) {
-              const i = rz * cols + cx;
-              if (fade[i] < 0.15) continue;
-              const p = skyGrid[rz][cx];
-              const q = skyGrid[rz][cx + 1];
-              const s = skyGrid[rz + 1][cx];
-              const d = Math.hypot(p.x - mouse.px, p.y - mouse.py);
-              if (d > HOVER_R) continue;
-              const hv = (1 - d / HOVER_R) * fade[i];
-              if (hv < 0.04) continue;
-              // Marco digital: esquinas del cuadro
-              const cellW = q.x - p.x;
-              const cellH = s.y - p.y;
-              const tick = Math.min(6, Math.abs(cellW) * 0.28);
-              ctx.strokeStyle = `rgba(56, 189, 248, ${(hv * 0.38).toFixed(3)})`;
-              ctx.lineWidth = 0.85;
-              ctx.beginPath();
-              // esquina sup-izq
-              ctx.moveTo(p.x, p.y + tick);
-              ctx.lineTo(p.x, p.y);
-              ctx.lineTo(p.x + tick, p.y);
-              // esquina inf-der
-              ctx.moveTo(p.x + cellW - tick, p.y + cellH);
-              ctx.lineTo(p.x + cellW, p.y + cellH);
-              ctx.lineTo(p.x + cellW, p.y + cellH - tick);
-              ctx.stroke();
-              // Punto central del cuadro
-              ctx.fillStyle = `rgba(125, 211, 252, ${(hv * 0.5).toFixed(3)})`;
-              ctx.beginPath();
-              ctx.arc(p.x + cellW * 0.5, p.y + cellH * 0.5, 1.1 + hv * 1.1, 0, Math.PI * 2);
-              ctx.fill();
+        // Celdas hundidas integradas a la bóveda (vidrio gris, como el piso pero más suaves y curvadas)
+        const cellCount = (rows - 1) * (cols - 1);
+        if (skyCellHeat.length !== cellCount) skyCellHeat = new Float32Array(cellCount);
+        if (skyCellLed.length !== cellCount) skyCellLed = new Float32Array(cellCount);
+        const HOVER_R = Math.min(150, Math.max(100, w * 0.11));
+        const scanActive = !fullReality && !engineerMode;
+        const skyLightX = w * 0.5;
+        const skyLightY = coastY;
+        const sstep = (e0: number, e1: number, x: number) => {
+          const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+          return k * k * (3 - 2 * k);
+        };
+        const wallP: Path2D[] = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+        const floorP: Path2D[] = [new Path2D(), new Path2D(), new Path2D()];
+        const rimLitP = new Path2D();
+        const rimShP = new Path2D();
+        const specP: Path2D[] = [new Path2D(), new Path2D(), new Path2D()];
+        const ledP: Path2D[] = [new Path2D(), new Path2D(), new Path2D()];
+        const hoverP = new Path2D();
+        const wallA = [0, 0, 0, 0];
+        const floorA = [0, 0, 0];
+        let hoverA = 0;
+        let hoverN = 0;
+        for (let rz = 0; rz < rows - 1; rz++) {
+          for (let cx = 0; cx < cols - 1; cx++) {
+            const ci = rz * (cols - 1) + cx;
+            const p00 = skyGrid[rz][cx];
+            const p10 = skyGrid[rz][cx + 1];
+            const p11 = skyGrid[rz + 1][cx + 1];
+            const p01 = skyGrid[rz + 1][cx];
+            const mx = (p00.x + p10.x + p11.x + p01.x) * 0.25;
+            const my = (p00.y + p10.y + p11.y + p01.y) * 0.25;
+            if (mx < -50 || mx > w + 50 || my < -20 || my > coastY - 6) {
+              skyCellHeat[ci] *= 0.88;
+              continue;
+            }
+            const span = Math.hypot(p10.x - p00.x, p10.y - p00.y);
+            if (span < 5) {
+              skyCellHeat[ci] *= 0.9;
+              continue;
+            }
+            const tdx = (mx - textSafe.cx) / Math.max(1, textSafe.rx * 1.2);
+            const tdy = (my - textSafe.cy) / Math.max(1, textSafe.ry * 1.2);
+            const td = tdx * tdx + tdy * tdy;
+            if (td < 0.72) {
+              skyCellHeat[ci] *= 0.85;
+              continue;
+            }
+            const safeK = Math.min(1, Math.max(0, (td - 0.72) / 0.55));
+            let occluded = false;
+            const qx = [p00.x, p10.x, p11.x, p01.x];
+            const qy = [p00.y, p10.y, p11.y, p01.y];
+            for (let qi = 0; qi < 4; qi++) {
+              if (qy[qi] > crestYAt(qx[qi], coastY) - 10) {
+                occluded = true;
+                break;
+              }
+            }
+            if (!occluded && my > crestYAt(mx, coastY) - 14) occluded = true;
+            if (occluded) {
+              skyCellHeat[ci] *= 0.85;
+              continue;
+            }
+            const hCell = cellHash(cx + 13, rz + 7);
+            let tgt = 0;
+            if (mouse.active && mouse.py <= coastY + 40) {
+              const d = Math.hypot(mx - mouse.px, my - mouse.py);
+              if (d < HOVER_R) {
+                const prox = 1 - d / HOVER_R;
+                tgt = Math.max(tgt, prox * prox * 0.55);
+              }
+            }
+            if (scanActive && !mouse.active) {
+              const dScan = Math.hypot(mx - expLensX, my - expLensY);
+              if (dScan < HOVER_R * 0.7) tgt = Math.max(tgt, (1 - dScan / (HOVER_R * 0.7)) * 0.14);
+            }
+            const curH = skyCellHeat[ci];
+            skyCellHeat[ci] = curH + (tgt - curH) * (tgt > curH ? 0.14 : 0.045);
+            const hv = skyCellHeat[ci];
+            // LED orgánico: enciende y apaga con fundido, nunca satura a blanco (menos en el centro)
+            let ledTgt = 0;
+            if (hCell < 0.46) {
+              const per = 6.5 + cellHash(cx + 41, rz + 19) * 8;
+              const ph = (t / per + hCell) % 1;
+              ledTgt = sstep(0, 0.12, ph) * (1 - sstep(0.3, 0.5, ph)) * 0.75;
+            }
+            const curL = skyCellLed[ci];
+            skyCellLed[ci] = curL + (ledTgt - curL) * (ledTgt > curL ? 0.1 : 0.045);
+            const n1 = noise2(cx * 0.17 + t * 0.09, rz * 0.23 + t * 0.07);
+            const n2 = noise2(cx * 0.31 - t * 0.06 + hCell * 4, rz * 0.19 + t * 0.11);
+            const breathe = 0.5 + 0.5 * Math.sin(t * 0.48 + hCell * 18);
+            const haze = 1 - Math.pow(Math.max(0, my / Math.max(1, coastY)), 2.4) * 0.58;
+            const vis = safeK * haze;
+            if (vis < 0.04) continue;
+            const toLX = skyLightX - mx;
+            const toLY = skyLightY - my;
+            const tll = Math.hypot(toLX, toLY) || 1;
+            const lightX = toLX / tll;
+            const lightY = toLY / tll;
+            const centerProx = Math.min(1, tll / Math.max(1, Math.min(w, coastY) * 0.55));
+            const brightCap = 0.42 + 0.58 * centerProx; // el centro no se va a blanco
+            // Vidrio con relieve: hundimiento + bisel
+            const dep = 0.2 + 0.05 * breathe + 0.03 * n2 + hv * 0.08;
+            const inset = 0.08 + 0.03 * n1;
+            const bx = qx.map((x) => x + (mx - x) * inset);
+            const by = qy.map((y) => y + (my - y) * inset);
+            const fx = bx.map((x) => mx + (x - mx) * (1 - dep));
+            const fy = by.map((y) => my + (y - my) * (1 - dep));
+            const cA = ga0 * vis * (0.32 + 0.18 * n1 + hv * 0.18) * (0.72 + 0.28 * centerProx);
+            for (let e = 0; e < 4; e++) {
+              const e2 = (e + 1) & 3;
+              const emx = (bx[e] + bx[e2]) * 0.5;
+              const emy = (by[e] + by[e2]) * 0.5;
+              const nx = emx - mx;
+              const ny = emy - my;
+              const nl = Math.hypot(nx, ny) || 1;
+              const shade = 0.5 + 0.5 * ((-nx / nl) * lightX + (-ny / nl) * lightY);
+              const bi = Math.min(3, Math.max(0, Math.floor(shade * 4)));
+              wallP[bi].moveTo(bx[e], by[e]);
+              wallP[bi].lineTo(bx[e2], by[e2]);
+              wallP[bi].lineTo(fx[e2], fy[e2]);
+              wallP[bi].lineTo(fx[e], fy[e]);
+              wallP[bi].closePath();
+              wallA[bi] = (wallA[bi] * 7 + cA * (0.55 + 0.3 * (1 - shade))) / 8;
+              // Borde interior: iluminado del lado de la luz, sombra del opuesto
+              const ix0 = fx[e] + (mx - fx[e]) * 0.08;
+              const iy0 = fy[e] + (my - fy[e]) * 0.08;
+              const ix1 = fx[e2] + (mx - fx[e2]) * 0.08;
+              const iy1 = fy[e2] + (my - fy[e2]) * 0.08;
+              const rim = shade > 0.55 ? rimLitP : rimShP;
+              rim.moveTo(fx[e], fy[e]);
+              rim.lineTo(fx[e2], fy[e2]);
+              rim.lineTo(ix1, iy1);
+              rim.lineTo(ix0, iy0);
+              rim.closePath();
+            }
+            const fi = hv > 0.22 ? 2 : hv > 0.08 ? 1 : 0;
+            floorP[fi].moveTo(fx[0], fy[0]);
+            floorP[fi].lineTo(fx[1], fy[1]);
+            floorP[fi].lineTo(fx[2], fy[2]);
+            floorP[fi].lineTo(fx[3], fy[3]);
+            floorP[fi].closePath();
+            floorA[fi] = (floorA[fi] * 7 + cA * 0.65) / 8;
+            // Reflejo especular diagonal sobre el vidrio (no tapa el relieve)
+            const specK = (0.35 + 0.4 * n1 + hv * 0.2) * vis * brightCap;
+            const si = specK > 0.55 ? 2 : specK > 0.32 ? 1 : 0;
+            const sx0 = fx[0] * 0.55 + fx[1] * 0.45;
+            const sy0 = fy[0] * 0.55 + fy[1] * 0.45;
+            const sx1 = fx[0] * 0.2 + fx[1] * 0.8;
+            const sy1 = fy[0] * 0.2 + fy[1] * 0.8;
+            const sx2 = fx[2] * 0.35 + fx[3] * 0.65;
+            const sy2 = fy[2] * 0.35 + fy[3] * 0.65;
+            const sx3 = fx[2] * 0.7 + fx[3] * 0.3;
+            const sy3 = fy[2] * 0.7 + fy[3] * 0.3;
+            specP[si].moveTo(sx0, sy0);
+            specP[si].lineTo(sx1, sy1);
+            specP[si].lineTo(sx2, sy2);
+            specP[si].lineTo(sx3, sy3);
+            specP[si].closePath();
+            let led = skyCellLed[ci] * vis;
+            if (hv > 0.04) led = Math.max(led, hv * 0.45);
+            led = Math.min(led, 0.2 + 0.22 * centerProx);
+            if (led > 0.05) {
+              const li = led > 0.28 ? 2 : led > 0.14 ? 1 : 0;
+              const lx0 = fx.map((x) => mx + (x - mx) * 0.72);
+              const ly0 = fy.map((y) => my + (y - my) * 0.72);
+              ledP[li].moveTo(lx0[0], ly0[0]);
+              ledP[li].lineTo(lx0[1], ly0[1]);
+              ledP[li].lineTo(lx0[2], ly0[2]);
+              ledP[li].lineTo(lx0[3], ly0[3]);
+              ledP[li].closePath();
+            }
+            if (hv > 0.12) {
+              hoverP.moveTo(fx[0], fy[0]);
+              hoverP.lineTo(fx[1], fy[1]);
+              hoverP.lineTo(fx[2], fy[2]);
+              hoverP.lineTo(fx[3], fy[3]);
+              hoverP.closePath();
+              hoverA += cA * hv;
+              hoverN++;
             }
           }
         }
+        const wallCol = [
+          "rgba(70, 78, 92, 0.58)",
+          "rgba(96, 106, 120, 0.5)",
+          "rgba(132, 142, 156, 0.44)",
+          "rgba(168, 176, 188, 0.36)",
+        ];
+        for (let i = 0; i < 4; i++) {
+          if (wallA[i] <= 0.002) continue;
+          ctx.globalAlpha = Math.min(0.55, wallA[i]);
+          ctx.fillStyle = wallCol[i];
+          ctx.fill(wallP[i]);
+        }
+        const floorCol = ["rgba(118, 126, 138, 0.28)", "rgba(136, 144, 156, 0.3)", "rgba(152, 160, 172, 0.32)"];
+        for (let i = 0; i < 3; i++) {
+          if (floorA[i] <= 0.002) continue;
+          ctx.globalAlpha = Math.min(0.36, floorA[i]);
+          ctx.fillStyle = floorCol[i];
+          ctx.fill(floorP[i]);
+        }
+        // Bordes interiores del vidrio
+        ctx.globalAlpha = Math.min(0.42, ga0 * 0.4);
+        ctx.fillStyle = "rgba(200, 206, 214, 0.28)";
+        ctx.fill(rimLitP);
+        ctx.fillStyle = "rgba(72, 80, 94, 0.28)";
+        ctx.fill(rimShP);
+        const specCol = ["rgba(214, 218, 224, 0.1)", "rgba(214, 218, 224, 0.16)", "rgba(214, 218, 224, 0.22)"];
+        for (let i = 0; i < 3; i++) {
+          ctx.globalAlpha = Math.min(0.28, ga0 * (0.14 + i * 0.06));
+          ctx.fillStyle = specCol[i];
+          ctx.fill(specP[i]);
+        }
+        // LED interno, gris claro limitado: no cubre el bisel ni quema el centro
+        const ledCol = ["rgba(196, 204, 214, 0.16)", "rgba(204, 210, 218, 0.22)", "rgba(210, 216, 222, 0.28)"];
+        for (let i = 0; i < 3; i++) {
+          ctx.globalAlpha = Math.min(0.3, ga0 * (0.16 + i * 0.07));
+          ctx.fillStyle = ledCol[i];
+          ctx.fill(ledP[i]);
+        }
+        if (hoverN > 0) {
+          ctx.globalAlpha = Math.min(0.22, (hoverA / hoverN) * 0.7);
+          ctx.fillStyle = "rgba(200, 208, 218, 0.4)";
+          ctx.fill(hoverP);
+        }
+        ctx.globalAlpha = ga0;
+
+        ctx.restore();
+      }
+
+      // Eco multiversal: planos paralelos, anillos-portal y teseractos muy tenues (Tokyo Night, no saturan)
+      function drawMultiverse(coastY: number) {
+        if (lowQuality) return;
+        ctx.save();
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        const tess = (cx: number, cy: number, s: number, phase: number, a: number) => {
+          const verts: [number, number, number, number][] = [];
+          for (let i = 0; i < 16; i++) {
+            verts.push([i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1, i & 8 ? 1 : -1]);
+          }
+          const a1 = phase * 0.7;
+          const a2 = phase * 0.41;
+          const a3 = phase * 0.29;
+          const c1 = Math.cos(a1), s1 = Math.sin(a1);
+          const c2 = Math.cos(a2), s2 = Math.sin(a2);
+          const c3 = Math.cos(a3), s3 = Math.sin(a3);
+          const proj: [number, number][] = verts.map(([x, y, z, ww]) => {
+            let x1 = x * c1 - ww * s1;
+            let w1 = x * s1 + ww * c1;
+            let y1 = y * c2 - w1 * s2;
+            let w2 = y * s2 + w1 * c2;
+            const z1 = z * c3 - w2 * s3;
+            const p = 2.6 / (2.6 - (z * s3 + w2 * c3) * 0.45);
+            return [cx + x1 * p * s, cy + y1 * p * s * 0.86];
+          });
+          ctx.strokeStyle = `rgba(120, 130, 146, ${(a * 0.7).toFixed(3)})`;
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          for (let i = 0; i < 16; i++) {
+            for (const bit of [1, 2, 4, 8]) {
+              const j = i ^ bit;
+              if (j < i) continue;
+              ctx.moveTo(proj[i][0], proj[i][1]);
+              ctx.lineTo(proj[j][0], proj[j][1]);
+            }
+          }
+          ctx.stroke();
+        };
+        // Planos paralelos a los costados, a distinta profundidad
+        for (let i = 0; i < 4; i++) {
+          const z = (t * 0.035 + i * 0.25) % 1;
+          const fade = Math.sin(z * Math.PI);
+          const side = i % 2 === 0 ? 0.11 : 0.89;
+          const cx = w * (side + Math.sin(t * 0.12 + i) * 0.02);
+          const cy = coastY * (0.18 + z * 0.58);
+          const hw = (28 + z * 70) * (i % 2 === 0 ? 1 : 0.92);
+          const hh = hw * (0.22 + z * 0.12);
+          ctx.strokeStyle = `rgba(120, 130, 146, ${(0.07 * fade).toFixed(3)})`;
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(cx - hw, cy);
+          ctx.lineTo(cx - hw * 0.35, cy - hh);
+          ctx.lineTo(cx + hw * 0.35, cy - hh);
+          ctx.lineTo(cx + hw, cy);
+          ctx.closePath();
+          ctx.stroke();
+        }
+        // Anillos-portal tenues
+        for (let i = 0; i < 2; i++) {
+          const z = (t * 0.025 + 0.18 + i * 0.5) % 1;
+          const fade = Math.sin(z * Math.PI);
+          const cx = w * (i === 0 ? 0.08 : 0.92);
+          const cy = coastY * (0.28 + 0.2 * i);
+          const rx = 16 + z * 26;
+          ctx.strokeStyle = `rgba(120, 130, 146, ${(0.08 * fade).toFixed(3)})`;
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx, rx * 0.42, t * 0.15 + i, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = `rgba(120, 130, 146, ${(0.06 * fade).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx * 0.62, rx * 0.26, -t * 0.2 + i, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        tess(w * 0.07, coastY * 0.22, 11, t * 0.55, 0.11);
+        tess(w * 0.93, coastY * 0.34, 9, t * 0.42 + 1.2, 0.1);
         ctx.restore();
       }
 
       function drawVoidSky(coastY: number, _pxShift: number) {
         if (skyGrid.length < 3) return;
         drawSkyPlane(coastY);
+        ctx.save();
+        ctx.clip(skyAboveMountainsPath(coastY));
+        drawMultiverse(coastY);
+        ctx.restore();
       }
 
       // detailed = true solo dentro de la lente de datos; en Vacío el cielo es el plano de malla (drawVoidSky)
@@ -1079,8 +1567,8 @@
         if (!detailed) {
           const zenith = ctx.createLinearGradient(0, 0, 0, coastY * 0.72);
           zenith.addColorStop(0, "rgba(148, 163, 184, 0.1)");
-          zenith.addColorStop(0.35, "rgba(186, 230, 253, 0.06)");
-          zenith.addColorStop(0.75, "rgba(14, 165, 233, 0.02)");
+          zenith.addColorStop(0.35, "rgba(190, 198, 210, 0.06)");
+          zenith.addColorStop(0.75, "rgba(160, 170, 184, 0.02)");
           zenith.addColorStop(1, "rgba(245, 248, 251, 0)");
           ctx.fillStyle = zenith;
           ctx.fillRect(0, 0, w, coastY * 0.75);
@@ -3052,97 +3540,42 @@
         if (inDataLens) drawBlueprintSky(ctx, coastY);
         drawWhiteSkyTelemetry(coastY, inDataLens);
 
-        // Cordilleras extra de fondo (solo Vacío): engrosan la silueta del horizonte
-        // y se desplazan con el cursor a distinta velocidad que las capas principales.
-        if (!inDataLens && !engineerMode) {
-          const extraRidges = [
-            {
-              seed: 6.1,
-              amp: Math.min(340, h * 0.38),
-              yOff: -46,
-              par: 0.006,
-              fill: "rgba(232, 242, 250, 0.5)",
-              bot: "rgba(232, 242, 250, 0)",
-              stroke: "rgba(125, 211, 252, 0.1)",
-            },
-            {
-              seed: 9.7,
-              amp: Math.min(270, h * 0.3),
-              yOff: -34,
-              par: 0.009,
-              fill: "rgba(223, 236, 247, 0.56)",
-              bot: "rgba(223, 236, 247, 0)",
-              stroke: "rgba(56, 189, 248, 0.14)",
-            },
-          ];
-          extraRidges.forEach((L, li) => {
-            const shift = expYaw * w * L.par;
-            const baseY = coastY + L.yOff;
-            const step = Math.max(8, Math.round(w / 110));
-            ctx.beginPath();
-            // El relleno se corta exactamente en la línea de costa: nunca pisa el horizonte
-            ctx.moveTo(-40, coastY);
-            for (let x = -40; x <= w + 40; x += step) {
-              const nx = x / w;
-              const [wx, wy] = expWarp(
-                x + shift,
-                baseY - mountainHeight(nx, L.seed, L.amp),
-                0.08 + li * 0.04,
-                coastY
-              );
-              ctx.lineTo(wx, wy);
-            }
-            ctx.lineTo(w + 40, coastY);
-            ctx.closePath();
-            // Degradado vertical: sin borde recto sobre el cielo ni sobre la costa.
-            const ridgeFill = ctx.createLinearGradient(0, baseY - L.amp, 0, coastY + 2);
-            ridgeFill.addColorStop(0, L.fill);
-            ridgeFill.addColorStop(0.7, L.fill);
-            ridgeFill.addColorStop(1, L.bot);
-            ctx.fillStyle = ridgeFill;
-            ctx.fill();
-            ctx.strokeStyle = L.stroke;
-            ctx.lineWidth = 0.85;
-            ctx.stroke();
-          });
-        }
-
-        // Perspectiva aérea en 4 planos de profundidad: cumbres lejanas brumosas y claras -> cresta costera nítida y contrastada
+        // Perspectiva aérea en 4 planos de profundidad (para Datos/Lente): tonos cielo-cobalto limpios sin grises pesados
         const layers = [
           {
             seed: 2.6,
             amp: Math.min(250, h * 0.34),
             yOff: -28,
-            stroke: "rgba(125, 211, 252, 0.11)",
+            stroke: "rgba(125, 211, 252, 0.16)",
             fillTop: "rgba(186, 230, 253, 0.06)",
             fillBot: "rgba(241, 245, 249, 0.01)",
             meshStep: 6,
           },
           {
             seed: 1.4,
-            amp: Math.min(178, h * 0.245),
+            amp: Math.min(186, h * 0.255),
             yOff: -12,
-            stroke: "rgba(56, 189, 248, 0.18)",
+            stroke: "rgba(56, 189, 248, 0.24)",
             fillTop: "rgba(14, 165, 233, 0.075)",
             fillBot: "rgba(234, 241, 248, 0.02)",
             meshStep: 4,
           },
           {
             seed: 4.8,
-            amp: Math.min(122, h * 0.17),
+            amp: Math.min(130, h * 0.18),
             yOff: -3,
-            stroke: "rgba(2, 132, 199, 0.28)",
-            fillTop: "rgba(14, 165, 233, 0.095)",
+            stroke: "rgba(14, 165, 233, 0.32)",
+            fillTop: "rgba(56, 189, 248, 0.09)",
             fillBot: "rgba(224, 242, 254, 0.02)",
             meshStep: 3,
           },
           {
             seed: 8.2,
-            amp: Math.min(64, h * 0.09),
+            amp: Math.min(82, h * 0.115),
             yOff: 1,
-            stroke: "rgba(15, 23, 42, 0.36)",
-            fillTop: "rgba(15, 23, 42, 0.095)",
-            fillBot: "rgba(15, 23, 42, 0.02)",
+            stroke: "rgba(79, 124, 247, 0.38)",
+            fillTop: "rgba(99, 102, 241, 0.085)",
+            fillBot: "rgba(224, 231, 255, 0.02)",
             meshStep: 2,
           },
         ];
@@ -3274,24 +3707,116 @@
         }
 
         // Muestreo adaptativo: menos segmentos cuando el frame va justo (lowQuality)
-        const samples = lowQuality ? 56 : 96;
+        const samples = 96; // fijo: la silueta no cambia al variar la calidad (sin saltos)
         const heatOn = !inDataLens && !engineerMode;
-        const hotRef: { p: { x: number; y: number; hv: number; lIdx: number; i: number; m: number } | null } = { p: null };
-        layers.forEach((L, lIdx) => {
-          const baseY = coastY + L.yOff;
-          // Paralaje de la cámara: las cordilleras cercanas se desplazan más que las lejanas
-          const parShift = expYaw * w * (0.012 + lIdx * 0.014);
-          const pts: { x: number; y: number }[] = [];
-          for (let i = 0; i <= samples; i++) {
-            const nx = -0.08 + (i / samples) * 1.16;
-            const [wx, wy] = expWarp(nx * w + parShift, baseY - mountainHeight(nx, L.seed, L.amp), (lIdx + 1) / 4, coastY);
-            pts.push({ x: wx, y: wy });
-          }
-          ridgeSamples[lIdx] = pts;
 
-          // Calor por tramo: dónde pasa el escáner o una onda, la cordillera se "descifra" (las montañas no se mueven)
-          const heat = mtnHeat[lIdx];
-          for (let i = 0; i <= samples; i++) {
+        // En Vacío: relevo continuo infinito de 5 cordilleras que nacen en el horizonte,
+        // avanzan y crecen en tamaño sin miedo (nunca queda el horizonte vacío).
+        // En Datos/Lente: las 4 capas estáticas alineadas 1:1 con la ciudad y nodos.
+        type ActiveMtnLayer = {
+          slot: number;
+          depthK: number;
+          alpha: number;
+          seed: number;
+          amp: number;
+          yOff: number;
+          baseFill: string;
+          fillTop: string;
+          stroke: string;
+          facetFill: string;
+          staticIdx: number;
+          style?: number;
+        };
+
+        const activeRidges: ActiveMtnLayer[] = [];
+        if (heatOn) {
+          for (let k = 0; k < VOID_MTN_WAVES; k++) {
+            const wv = voidMtnWave(k, t);
+            const { phase, rise, seed, style, amp, yOff } = wv;
+            const alpha = rise;
+            if (alpha < 0.01) continue;
+            // Tono un poco más claro, no blanco quemado; el centro se ilumina en la malla
+            const rBase = Math.round(218 + phase * 8);
+            const gBase = Math.round(220 + phase * 8);
+            const bBase = Math.round(224 + phase * 8);
+            const rSt = Math.round(152 - phase * 48);
+            const gSt = Math.round(162 - phase * 48);
+            const bSt = Math.round(176 - phase * 42);
+            const stA = 0.2 + phase * 0.24;
+            const topTint = `rgba(150, 158, 170, ${(0.04 + phase * 0.03).toFixed(3)})`;
+            const facetTint = "rgba(140, 148, 160, 0.07)";
+
+            activeRidges.push({
+              slot: k,
+              depthK: phase,
+              alpha,
+              seed,
+              amp,
+              yOff,
+              baseFill: `rgb(${rBase}, ${gBase}, ${bBase})`,
+              fillTop: topTint,
+              stroke: `rgba(${rSt}, ${gSt}, ${bSt}, ${stA.toFixed(3)})`,
+              facetFill: facetTint,
+              staticIdx: -1,
+              style,
+            });
+          }
+          // Orden estricto de atrás hacia adelante para oclusión limpia
+          activeRidges.sort((a, b) => a.depthK - b.depthK);
+          for (let r = activeRidges.length; r < ridgeSamples.length; r++) ridgeSamples[r] = [];
+        } else {
+          layers.forEach((L, lIdx) => {
+            const baseCols = ["#f3f7fb", "#e9f0f7", "#e4edf8", "#dce8f7"];
+            activeRidges.push({
+              slot: lIdx,
+              depthK: (lIdx + 1) / 4,
+              alpha: 1,
+              seed: L.seed,
+              amp: L.amp,
+              yOff: L.yOff,
+              baseFill: baseCols[lIdx] || "#e4edf8",
+              fillTop: L.fillTop,
+              stroke: L.stroke,
+              facetFill: "rgba(120, 130, 146, 0.07)",
+              staticIdx: lIdx,
+            });
+          });
+        }
+
+        activeRidges.forEach((L, drawIdx) => {
+          const baseY = coastY + L.yOff;
+          ctx.save();
+          // Entra y sale con fundido suave (alpha de la ola); en el resto de su vida es opaca y ocluye
+          const LA = heatOn ? L.alpha : 1;
+          ctx.globalAlpha = LA;
+          // Cuerpo opaco: las de adelante tapan a las de atrás
+          // Paralaje de la cámara: las cordilleras cercanas se desplazan más que las lejanas
+          const parShift = expYaw * w * (0.012 + L.depthK * 0.056);
+          const nSamp = heatOn ? 192 : samples;
+          let pts: { x: number; y: number; nx?: number }[] = [];
+          if (heatOn) {
+            const rawPts: { x: number; y: number; nx: number }[] = [];
+            for (let i = 0; i <= nSamp; i++) {
+              const nx = -0.08 + (i / nSamp) * 1.16;
+              rawPts.push(voidMtnPoint(nx, L.seed, L.amp, L.depthK, coastY, L.yOff, parShift, L.style ?? 0));
+            }
+            pts = smoothRidge(rawPts);
+          } else {
+            for (let i = 0; i <= samples; i++) {
+              const nx = -0.08 + (i / samples) * 1.16;
+              const [wx, wy] = expWarp(nx * w + parShift, baseY - mountainHeight(nx, L.seed, L.amp), L.depthK, coastY);
+              pts.push({ x: wx, y: wy, nx });
+            }
+          }
+          ridgeSamples[drawIdx] = pts;
+          const lobes: { x: number; y: number }[][] = heatOn
+            ? [pts.filter((p) => (p.nx ?? 0) <= 0.5), pts.filter((p) => (p.nx ?? 1) >= 0.5)].filter((l) => l.length > 2)
+            : [pts];
+
+          // Calor por tramo: dónde pasa el escáner o una onda, la cordillera se "descifra"
+          const heat = mtnHeat[L.slot % mtnHeat.length];
+          const hN = Math.min(heat.length, pts.length);
+          for (let i = 0; i < hN; i++) {
             const p = pts[i];
             const tgt = heatOn
               ? Math.min(1, lensHeatAt(p.x, p.y) * 1.15 + (envRipples.length ? envField(p.x, p.y, 1.6) * 0.9 : 0))
@@ -3299,231 +3824,235 @@
             heat[i] += (tgt - heat[i]) * (tgt > heat[i] ? 0.18 : 0.045);
           }
 
-          // Relleno sólido opaco del color del cielo para ocluir limpiamente capas traseras.
-          // La base sigue la costa viva (sin borde recto en el horizonte)
+          // Relleno sólido por lóbulo (valle central hueco; no une izquierda y derecha por el medio)
           ctx.beginPath();
-          // Base del relleno en la línea de costa: el horizonte queda siempre visible
-          ctx.moveTo(0, coastY);
-          for (let i = 0; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-          ctx.lineTo(w, coastY);
-          ctx.closePath();
-
-          // Plano digital: relleno sólido blanco-laboratorio para ocluir capas traseras
-          ctx.fillStyle = lIdx === 0 ? "#f3f7fb" : lIdx === 1 ? "#e9f0f7" : lIdx === 2 ? "#e6eef6" : "#e3ecf5";
-          ctx.fill();
-
-          ctx.fillStyle = L.fillTop;
-          ctx.fill();
-
-          // Textura topográfica de laboratorio: facetas de arista (volumen 3D) + curvas de nivel paralelas
-          ctx.save();
-          for (let i = 1; i < pts.length - 1; i++) {
-            const prev = pts[i - 1];
-            const cur = pts[i];
-            const next = pts[i + 1];
-            // Detectar cumbres locales para proyectar arista y vertiente sombreada
-            if (cur.y < prev.y && cur.y <= next.y && baseY - cur.y > 16) {
-              const ridgeFootX = cur.x + (i % 2 === 0 ? 18 : -14);
-              // Cara plana de la cumbre, sin volumen sombreado
-              ctx.fillStyle = lIdx === 3 ? "rgba(15, 23, 42, 0.07)" : "rgba(2, 132, 199, 0.06)";
-              ctx.beginPath();
-              ctx.moveTo(cur.x, cur.y);
-              ctx.lineTo(pts[Math.min(pts.length - 1, i + 4)].x, pts[Math.min(pts.length - 1, i + 4)].y);
-              ctx.lineTo(ridgeFootX + 28, baseY);
-              ctx.lineTo(ridgeFootX, baseY);
+          if (heatOn) {
+            for (const lobe of lobes) {
+              ctx.moveTo(lobe[0].x, coastY);
+              for (let i = 0; i < lobe.length; i++) ctx.lineTo(lobe[i].x, lobe[i].y);
+              ctx.lineTo(lobe[lobe.length - 1].x, coastY);
               ctx.closePath();
-              ctx.fill();
-
-              // Arista fina de cumbre
-              ctx.strokeStyle = L.stroke;
-              ctx.globalAlpha = 0.45;
-              ctx.lineWidth = 0.7;
-              ctx.beginPath();
-              ctx.moveTo(cur.x, cur.y);
-              ctx.lineTo(ridgeFootX, baseY);
-              ctx.stroke();
-              ctx.globalAlpha = 1;
             }
+          } else {
+            ctx.moveTo(0, coastY);
+            for (let i = 0; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+            ctx.lineTo(w, coastY);
+            ctx.closePath();
           }
 
-          // 3 curvas de nivel topográficas suaves siguiendo el relieve
-          for (let iso = 1; iso <= 3; iso++) {
-            const factor = 1 - iso * 0.24;
+          // Relleno con iluminación estable de arriba abajo (sin facetas verticales que parpadeen al derivar)
+          const crestY = pts.reduce((m, p) => Math.min(m, p.y), coastY);
+          const bodyG = ctx.createLinearGradient(0, crestY, 0, coastY);
+          bodyG.addColorStop(0, L.baseFill);
+          bodyG.addColorStop(0.38, L.baseFill);
+          bodyG.addColorStop(1, L.baseFill);
+          ctx.fillStyle = bodyG;
+          ctx.fill();
+          const mistG = ctx.createLinearGradient(0, crestY, 0, coastY);
+          mistG.addColorStop(0, L.fillTop);
+          mistG.addColorStop(0.45, L.fillTop);
+          mistG.addColorStop(1, "rgba(241, 245, 249, 0)");
+          ctx.fillStyle = mistG;
+          ctx.fill();
+
+          // Relieve isométrico: malla low-poly sombreada que sigue la ladera (por lotes, sin puntos sueltos)
+          if (heatOn) {
+            const colStep = 2;
+            const bandsN = 6;
+            const mesh: { x: number; y: number; h: number }[][] = [];
+            const idxs: number[] = [];
+            for (let i = 0; i < pts.length; i += colStep) idxs.push(i);
+            if (idxs[idxs.length - 1] !== pts.length - 1) idxs.push(pts.length - 1);
+            for (let j = 0; j <= bandsN; j++) {
+              const v = j / bandsN;
+              const row: { x: number; y: number; h: number }[] = [];
+              for (let k = 0; k < idxs.length; k++) {
+                const p = pts[idxs[k]];
+                const hgt = (baseY - p.y) * v;
+                row.push({ x: p.x, y: baseY - hgt, h: hgt });
+              }
+              mesh.push(row);
+            }
+            const SHADES = 5;
+            const shadeP = [new Path2D(), new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+            const wireP = new Path2D();
+            for (let j = 0; j < bandsN; j++) {
+              for (let i = 0; i < idxs.length - 1; i++) {
+                const q00 = mesh[j][i];
+                const q10 = mesh[j][i + 1];
+                const q01 = mesh[j + 1][i];
+                const q11 = mesh[j + 1][i + 1];
+                const dhx = q10.h + q11.h - (q00.h + q01.h);
+                const dhv = q01.h + q11.h - (q00.h + q10.h);
+                const qcx = (q00.x + q10.x + q11.x + q01.x) * 0.25;
+                const side = qcx >= w * 0.5 ? 1 : -1;
+                const facingCenter = Math.max(-1, Math.min(1, -dhx * side * 0.018));
+                const dist = Math.min(1, Math.abs(qcx - w * 0.5) / Math.max(1, w * 0.52));
+                const lit = Math.max(0, Math.min(1, 0.58 + facingCenter * 0.34 - dist * 0.18 + dhv * 0.004));
+                const b = Math.min(SHADES - 1, Math.floor(lit * SHADES));
+                const sp = shadeP[b];
+                sp.moveTo(q00.x, q00.y);
+                sp.lineTo(q10.x, q10.y);
+                sp.lineTo(q11.x, q11.y);
+                sp.lineTo(q01.x, q01.y);
+                sp.closePath();
+                wireP.moveTo(q00.x, q00.y);
+                wireP.lineTo(q10.x, q10.y);
+                wireP.moveTo(q00.x, q00.y);
+                wireP.lineTo(q01.x, q01.y);
+                if (i === idxs.length - 2) {
+                  wireP.moveTo(q10.x, q10.y);
+                  wireP.lineTo(q11.x, q11.y);
+                }
+                if (j === bandsN - 1) {
+                  wireP.moveTo(q01.x, q01.y);
+                  wireP.lineTo(q11.x, q11.y);
+                }
+              }
+            }
+            const baseM = L.baseFill.match(/\d+/g);
+            const br = baseM ? +baseM[0] : 236;
+            const bg = baseM ? +baseM[1] : 242;
+            const bb = baseM ? +baseM[2] : 248;
+            ctx.save();
             ctx.beginPath();
-            for (let i = 0; i < pts.length; i++) {
-              const p = pts[i];
-              const iy = baseY - (baseY - p.y) * factor;
-              if (i === 0) ctx.moveTo(p.x, iy);
-              else ctx.lineTo(p.x, iy);
+            for (const lobe of lobes) {
+              ctx.moveTo(lobe[0].x, coastY);
+              for (let i = 0; i < lobe.length; i++) ctx.lineTo(lobe[i].x, lobe[i].y);
+              ctx.lineTo(lobe[lobe.length - 1].x, coastY);
+              ctx.closePath();
+            }
+            ctx.clip();
+            for (let b = 0; b < SHADES; b++) {
+              const k = 0.78 + b * 0.075;
+              const s = 0.94 - b * 0.04;
+              const lift = Math.max(0, k - 0.62);
+              ctx.fillStyle = `rgb(${Math.round(br * s + 230 * (1 - s) * lift)}, ${Math.round(bg * s + 232 * (1 - s) * lift)}, ${Math.round(bb * s + 234 * (1 - s) * lift)})`;
+              ctx.fill(shadeP[b]);
             }
             ctx.strokeStyle = L.stroke;
-            ctx.globalAlpha = 0.28 - iso * 0.06;
-            ctx.lineWidth = 0.65;
-            ctx.stroke();
-          }
-          ctx.restore();
-
-          ctx.beginPath();
-          for (let i = 0; i < pts.length; i++) {
-            if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
-            else ctx.lineTo(pts[i].x, pts[i].y);
-          }
-          ctx.strokeStyle = L.stroke;
-          ctx.lineWidth = 1.15;
-          ctx.stroke();
-
-          // Descifrado topográfico por tramo: faceta teñida, cresta que se enciende y trazos de lectura hacia la base
-          if (heatOn) {
-            ctx.save();
-            const hotRgb = lIdx % 2 === 0 ? "14, 165, 233" : "2, 132, 199";
-            for (let i = 0; i < pts.length - 1; i++) {
-              const hv = (heat[i] + heat[i + 1]) * 0.5;
-              if (hv < 0.04) continue;
-              const a = pts[i];
-              const b = pts[i + 1];
-              // Normal de la faceta (apunta hacia arriba) y dirección hacia el haz: la luz entra por la vertiente que la mira
-              const fx = b.x - a.x;
-              const fy = b.y - a.y;
-              const fl = Math.hypot(fx, fy) || 1;
-              let nxF = -fy / fl;
-              let nyF = fx / fl;
-              if (nyF > 0) {
-                nxF = -nxF;
-                nyF = -nyF;
+            ctx.globalAlpha = 0.3 * LA;
+            ctx.lineWidth = 0.55;
+            ctx.stroke(wireP);
+            ctx.globalAlpha = LA;
+            ctx.lineJoin = "round";
+            ctx.lineCap = "round";
+            ctx.strokeStyle = L.stroke;
+            ctx.lineWidth = 1.35;
+            for (const lobe of lobes) {
+              ctx.beginPath();
+              let started = false;
+              for (let i = 0; i < lobe.length; i++) {
+                const p = lobe[i] as { x: number; y: number; nx?: number };
+                if ((p.nx !== undefined && voidMtnGate(p.nx) < 0.04) || p.y >= coastY - 0.8) {
+                  started = false;
+                  continue;
+                }
+                if (!started) {
+                  ctx.moveTo(p.x, p.y);
+                  started = true;
+                } else ctx.lineTo(p.x, p.y);
               }
-              const lxF = expLensX - (a.x + b.x) * 0.5;
-              const lyF = expLensY - (a.y + b.y) * 0.5;
-              const llF = Math.hypot(lxF, lyF) || 1;
-              const facing = Math.max(0, nxF * (lxF / llF) + nyF * (lyF / llF));
-              const shade = 0.2 + 0.8 * facing;
-              ctx.fillStyle = `rgba(${hotRgb}, ${(hv * 0.1 * shade).toFixed(3)})`;
-              ctx.beginPath();
-              ctx.moveTo(a.x, a.y);
-              ctx.lineTo(b.x, b.y);
-              ctx.lineTo(b.x, baseY + 2);
-              ctx.lineTo(a.x, baseY + 2);
-              ctx.closePath();
-              ctx.fill();
-              ctx.strokeStyle = `rgba(${hotRgb}, ${Math.min(0.55, hv * 0.55).toFixed(3)})`;
-              ctx.lineWidth = 0.6 + hv * 0.3;
-              ctx.beginPath();
-              ctx.moveTo(a.x, a.y);
-              ctx.lineTo(b.x, b.y);
               ctx.stroke();
-
-              if (i % 2 === 0 && hv > 0.12) {
-                const reach = (baseY - a.y) * 0.55 * hv * (0.7 + 0.3 * Math.sin(t * 3 + i * 0.9));
-                ctx.strokeStyle = `rgba(2, 132, 199, ${(hv * 0.4).toFixed(3)})`;
-                ctx.lineWidth = 0.5;
-                ctx.beginPath();
-                ctx.moveTo(a.x, a.y + 2);
-                ctx.lineTo(a.x, a.y + 2 + reach);
-                ctx.stroke();
-              }
-
-              // Candidato a lectura: la cumbre más caliente de todo el paisaje
-              if (i > 0 && hv > 0.5 && a.y < pts[i - 1].y && a.y <= b.y && baseY - a.y > 14 && (!hotRef.p || hv > hotRef.p.hv)) {
-                hotRef.p = { x: a.x, y: a.y, hv, lIdx, i, m: Math.round((baseY - a.y) * 9.3) };
-              }
             }
             ctx.restore();
-          }
-
-          // Profundidad revelada: dentro de la huella, las curvas de nivel de la cordillera se encienden tramo a tramo
-          if (heatOn && !lowQuality) {
-            const hotIso = lIdx % 2 === 0 ? "14, 165, 233" : "2, 132, 199";
+            // Detallitos: antena o mástil mínimo en algún pico cercano, y vetas cortas
+            if (L.depthK > 0.22) {
+              ctx.save();
+              ctx.lineCap = "round";
+              ctx.lineJoin = "round";
+              for (const lobe of lobes) {
+                let peak = lobe[0] as { x: number; y: number; nx?: number };
+                for (const raw of lobe) {
+                  const p = raw as { x: number; y: number; nx?: number };
+                  if (p.y < peak.y) peak = p;
+                }
+                const hash = Math.abs(Math.sin((L.seed + 0.17) * 12.7 + (peak.nx ?? 0) * 9));
+                if (hash > 0.32 && peak.y < coastY - 22) {
+                  const mh = Math.min(22, 10 + L.depthK * 14) * (0.75 + hash * 0.3);
+                  ctx.strokeStyle = `rgba(90, 100, 114, ${(0.26 + L.depthK * 0.2).toFixed(3)})`;
+                  ctx.lineWidth = 0.9;
+                  ctx.beginPath();
+                  ctx.moveTo(peak.x, peak.y);
+                  ctx.lineTo(peak.x, peak.y - mh);
+                  ctx.stroke();
+                  ctx.beginPath();
+                  ctx.moveTo(peak.x - 3.2, peak.y - mh + 1.4);
+                  ctx.lineTo(peak.x + 3.2, peak.y - mh + 1.4);
+                  ctx.stroke();
+                  if (hash > 0.78) {
+                    ctx.beginPath();
+                    ctx.arc(peak.x, peak.y - mh - 2.1, 2.1, Math.PI * 1.15, Math.PI * 1.85);
+                    ctx.lineWidth = 0.7;
+                    ctx.stroke();
+                  }
+                }
+                for (let i = 5; i < lobe.length - 5; i += 8) {
+                  const p = lobe[i] as { x: number; y: number; nx?: number };
+                  if (p.nx === undefined || voidMtnGate(p.nx) < 0.22) continue;
+                  if (((i + L.slot * 3) % 13) === 0 && p.y < coastY - 18) {
+                    const dir = (p.nx ?? 0.5) < 0.5 ? -1 : 1;
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(p.x + dir * 2.6, p.y + 5.5);
+                    ctx.strokeStyle = "rgba(110, 120, 134, 0.22)";
+                    ctx.lineWidth = 0.6;
+                    ctx.stroke();
+                  }
+                }
+              }
+              ctx.restore();
+            }
+          } else {
+            ctx.save();
             for (let iso = 1; iso <= 3; iso++) {
               const factor = 1 - iso * 0.24;
-              for (let i = 0; i < pts.length - 1; i++) {
-                const hv = (heat[i] + heat[i + 1]) * 0.5;
-                if (hv < 0.05) continue;
-                const a = pts[i];
-                const b = pts[i + 1];
-                ctx.strokeStyle = `rgba(${hotIso}, ${Math.min(0.6, hv * 0.6).toFixed(3)})`;
-                ctx.lineWidth = 0.6 + hv * 0.3;
-                ctx.beginPath();
-                ctx.moveTo(a.x, baseY - (baseY - a.y) * factor);
-                ctx.lineTo(b.x, baseY - (baseY - b.y) * factor);
-                ctx.stroke();
+              ctx.beginPath();
+              for (let i = 0; i < pts.length; i++) {
+                const p = pts[i];
+                const iy = baseY - (baseY - p.y) * factor;
+                if (i === 0) ctx.moveTo(p.x, iy);
+                else ctx.lineTo(p.x, iy);
               }
+              ctx.strokeStyle = L.stroke;
+              ctx.globalAlpha = (0.26 - iso * 0.05) * L.alpha;
+              ctx.lineWidth = 0.65;
+              ctx.stroke();
             }
+            ctx.restore();
+
+            ctx.beginPath();
+            for (let i = 0; i < pts.length; i++) {
+              if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
+              else ctx.lineTo(pts[i].x, pts[i].y);
+            }
+            ctx.strokeStyle = L.stroke;
+            ctx.lineWidth = 1.15;
+            ctx.stroke();
           }
 
           // En modo lente de datos: emerge toda la ciudad como planos transparentes con la misma oclusión que el mundo real
           if (inDataLens) {
-            if (lIdx === 1) drawBlueprintCity(ctx, coastY);
-            if (lIdx === 2) drawAbstractNodesForLayer(1);
-            if (lIdx === 3) drawAbstractNodesForLayer(2);
+            if (L.staticIdx === 1) drawBlueprintCity(ctx, coastY);
+            if (L.staticIdx === 2) drawAbstractNodesForLayer(1);
+            if (L.staticIdx === 3) drawAbstractNodesForLayer(2);
           }
+          ctx.restore();
         });
 
-        // Neblina atmosférica sobre la base de las montañas: separa capas sin borrar el horizonte.
-        // Se desvanece por completo antes de la línea de costa.
-        const hazeH = Math.min(54, h * 0.075);
-        const hazeG = ctx.createLinearGradient(0, coastY - hazeH, 0, coastY);
-        hazeG.addColorStop(0, "rgba(241, 245, 249, 0)");
-        hazeG.addColorStop(0.55, "rgba(241, 245, 249, 0.3)");
-        hazeG.addColorStop(1, "rgba(241, 245, 249, 0)");
-        ctx.fillStyle = hazeG;
-        ctx.fillRect(0, coastY - hazeH, w, hazeH);
-
-        // Línea de costa + demarcación white-label (hemisferio positivo izquierda / negativo derecha)
-        const shoreGrad = ctx.createLinearGradient(0, 0, w, 0);
-        shoreGrad.addColorStop(0, "rgba(6, 182, 212, 0.4)");
-        shoreGrad.addColorStop(0.5, "rgba(14, 165, 233, 0.62)");
-        shoreGrad.addColorStop(1, "rgba(15, 23, 42, 0.42)");
-        if (!heatOn) {
-          ctx.save();
-          ctx.strokeStyle = shoreGrad;
-          ctx.lineWidth = 1;
-          ctx.globalAlpha *= 0.6;
-          ctx.beginPath();
-          ctx.moveTo(0, coastY);
-          ctx.lineTo(w, coastY);
-          ctx.stroke();
-          ctx.restore();
-        } else {
-          // Costa viva: ondula con el mar, se quiebra en espuma irregular y se enciende donde pasa una onda o el escáner
-          ctx.save();
-          const ga0 = ctx.globalAlpha;
-          ctx.lineCap = "round";
-          ctx.strokeStyle = shoreGrad;
-          ctx.globalAlpha = ga0 * 0.28;
-          ctx.lineWidth = 0.8;
-          ctx.beginPath();
-          for (let x = -10; x <= w + 10; x += 14) {
-            const y = coastY + shoreOffset(x, coastY);
-            if (x === -10) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          }
-          ctx.stroke();
-          for (let x = -10; x < w + 10; x += 14) {
-            const x2 = x + 15;
-            const ya = coastY + shoreOffset(x, coastY);
-            const yb = coastY + shoreOffset(x2, coastY);
-            const foam = 0.5 + 0.5 * Math.sin(x * 0.04 + t * 1.1 + Math.sin(x * 0.013 - t * 0.4) * 2);
-            const hot = Math.min(1, lensHeatAt(x, coastY) * 1.1 + (envRipples.length ? envField(x, coastY, 2.1) * 0.9 : 0));
-            if (foam < 0.18 && hot < 0.1) continue;
-            ctx.globalAlpha = ga0 * Math.min(0.7, 0.3 + foam * 0.4);
-            ctx.strokeStyle = shoreGrad;
-            ctx.lineWidth = 0.6 + foam * 0.2 + hot * 0.3;
-            ctx.beginPath();
-            ctx.moveTo(x, ya);
-            ctx.lineTo(x2, yb);
-            ctx.stroke();
-            if (hot > 0.08) {
-              ctx.globalAlpha = ga0 * Math.min(0.5, hot * 0.5);
-              ctx.strokeStyle = "rgba(34, 211, 238, 1)";
-              ctx.lineWidth = 0.6 + hot * 0.3;
-              ctx.beginPath();
-              ctx.moveTo(x, ya);
-              ctx.lineTo(x2, yb);
-              ctx.stroke();
-            }
-          }
-          ctx.restore();
-
-        }
+        // Unión cielo–piso: continuidad de tono gris (sin banda blanca ni bloom)
+        const blendH = Math.min(48, h * 0.06);
+        const upBlend = ctx.createLinearGradient(0, coastY - blendH, 0, coastY);
+        upBlend.addColorStop(0, "rgba(186, 194, 204, 0)");
+        upBlend.addColorStop(0.6, "rgba(186, 194, 204, 0.28)");
+        upBlend.addColorStop(1, "rgba(186, 194, 204, 0.7)");
+        ctx.fillStyle = upBlend;
+        ctx.fillRect(0, coastY - blendH, w, blendH);
+        const downBlend = ctx.createLinearGradient(0, coastY, 0, coastY + blendH);
+        downBlend.addColorStop(0, "rgba(186, 194, 204, 0.7)");
+        downBlend.addColorStop(1, "rgba(186, 194, 204, 0)");
+        ctx.fillStyle = downBlend;
+        ctx.fillRect(0, coastY, w, blendH * 1.35);
 
         // Delimitación sutil white-label en el eje central (Positivo ⇄ Negativo)
         ctx.save();
@@ -3541,7 +4070,7 @@
 
         // Micro-marcas de sectorización white-label en los costados de la costa
         ctx.font = "600 9px 'JetBrains Mono', monospace";
-        ctx.fillStyle = "rgba(2, 132, 199, 0.42)";
+        ctx.fillStyle = "rgba(96, 106, 122, 0.42)";
         ctx.textAlign = "left";
         if (!heatOn) ctx.fillText("+ DATA · POSITIVO", 26, coastY - 10);
 
@@ -3552,9 +4081,10 @@
 
         // Velo oceánico base: un solo tono azul, sin capas ni columnas de luz
         const seaTint = ctx.createLinearGradient(0, coastY, 0, h);
-        seaTint.addColorStop(0, "rgba(224, 242, 254, 0.16)");
-        seaTint.addColorStop(0.55, "rgba(214, 236, 252, 0.18)");
-        seaTint.addColorStop(1, "rgba(203, 229, 250, 0.22)");
+        seaTint.addColorStop(0, "rgba(186, 194, 204, 0.72)");
+        seaTint.addColorStop(0.22, "rgba(198, 206, 214, 0.28)");
+        seaTint.addColorStop(0.55, "rgba(206, 214, 222, 0.1)");
+        seaTint.addColorStop(1, "rgba(210, 218, 226, 0.06)");
         ctx.fillStyle = seaTint;
         ctx.fillRect(0, coastY, w, h - coastY);
 
@@ -3565,84 +4095,161 @@
         const scanR = expLensR * 1.05;
         const scanBreath = 1;
 
+        // Sin huella blanca en reposo ni cerca del horizonte (evita el reflejo vertical bajo la nave)
+        if (scanActiveHere && mouse.active && expLensOn > 0.04) {
+          const horFade = Math.max(0, 1 - Math.abs(scanY - coastY) / 90);
+          const holoA = expLensOn * (1 - horFade * 0.9);
+          if (holoA > 0.02) {
+            const holoG = ctx.createRadialGradient(scanX, scanY, 0, scanX, scanY, scanR);
+            holoG.addColorStop(0, `rgba(176, 184, 196, ${(0.05 * holoA).toFixed(3)})`);
+            holoG.addColorStop(0.6, `rgba(168, 176, 188, ${(0.025 * holoA).toFixed(3)})`);
+            holoG.addColorStop(1, "rgba(160, 168, 180, 0)");
+            ctx.save();
+            ctx.translate(scanX, scanY);
+            ctx.scale(1, 0.42);
+            ctx.fillStyle = holoG;
+            ctx.beginPath();
+            ctx.arc(0, 0, scanR, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        // Superficie del piso: sin trazos de malla; la textura sale de las celdas LED y sus brillos
+        ctx.globalAlpha = 1;
+
+        // Celdas LED del piso (Vacío): cada subcelda 2×2 pertenece a una celda FÍSICA del piso (fila de la malla + vuelta),
+        // por lo que se enciende y apaga con fundido propio mientras viaja con la perspectiva hacia la cámara.
         if (scanActiveHere) {
-          // Holograma estático: tinte fijo dentro de la huella (sin líneas, anillos ni barridos)
-          const holoG = ctx.createRadialGradient(scanX, scanY, 0, scanX, scanY, scanR);
-          holoG.addColorStop(0, "rgba(56, 189, 248, 0.1)");
-          holoG.addColorStop(0.6, "rgba(34, 211, 238, 0.07)");
-          holoG.addColorStop(1, "rgba(6, 182, 212, 0)");
+          const fCells = (ROWS - 1) * (COLS - 1) * 4;
+          if (floorCellHeat.length !== fCells) floorCellHeat = new Float32Array(fCells);
+          if (floorRowLap.length !== ROWS) floorRowLap = new Int32Array(ROWS).fill(-999999);
+          const F_HOVER_R = Math.min(200, Math.max(120, w * 0.16));
+          const scrollTot = t * 0.075;
+          const LED_LV = 4;
+          const ledP: Path2D[] = [];
+          for (let i = 0; i <= LED_LV; i++) ledP.push(new Path2D());
+          const ledS = new Path2D();
+          const sstep = (e0: number, e1: number, x: number) => {
+            const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+            return k * k * (3 - 2 * k);
+          };
+          for (let rz = 0; rz < ROWS - 1; rz++) {
+            const rowA = grid[rz];
+            const rowB = grid[rz + 1];
+            const lap = Math.floor(rz / ROWS - scrollTot);
+            if (floorRowLap[rz] !== lap) {
+              floorRowLap[rz] = lap;
+              const base = rz * (COLS - 1) * 4;
+              for (let i = 0; i < (COLS - 1) * 4; i++) floorCellHeat[base + i] = 0;
+            }
+            const seam = Math.abs(rowA[0].depthNorm - rowB[0].depthNorm) > 0.5;
+            if (seam) continue;
+            const dn = rowA[0].depthNorm;
+            const depthA = 0.3 + 0.7 * Math.min(1, dn * 1.4);
+            for (let cx = 0; cx < COLS - 1; cx++) {
+              const p00 = rowA[cx];
+              const p10 = rowA[cx + 1];
+              const p11 = rowB[cx + 1];
+              const p01 = rowB[cx];
+              const cmx = (p00.sx + p10.sx + p11.sx + p01.sx) * 0.25;
+              const cmy = (p00.sy + p10.sy + p11.sy + p01.sy) * 0.25;
+              const base4 = (rz * (COLS - 1) + cx) * 4;
+              if (cmx < -80 || cmx > w + 80 || cmy < coastY - 4 || cmy > h + 50) {
+                for (let i = 0; i < 4; i++) floorCellHeat[base4 + i] *= 0.88;
+                continue;
+              }
+              const cellSpan = Math.abs(p10.sx - p00.sx) + Math.abs(p01.sy - p00.sy);
+              const hoverNear = mouse.active && mouse.py >= coastY - 50 && Math.hypot(cmx - mouse.px, (cmy - mouse.py) * 1.45) < F_HOVER_R + cellSpan;
+              const envBoost = (p00.env + p11.env) * 0.5;
+              for (let sy = 0; sy < 2; sy++) {
+                for (let sx = 0; sx < 2; sx++) {
+                  const ci = base4 + sy * 2 + sx;
+                  const wr = rz * 2 + sy;
+                  const wc = cx * 2 + sx;
+                  const u0 = sx * 0.5;
+                  const v0 = sy * 0.5;
+                  // Centro de la subcelda (bilineal sin asignaciones)
+                  const uc = u0 + 0.25;
+                  const vc = v0 + 0.25;
+                  const tx = p00.sx + (p10.sx - p00.sx) * uc;
+                  const ty = p00.sy + (p10.sy - p00.sy) * uc;
+                  const bx = p01.sx + (p11.sx - p01.sx) * uc;
+                  const by = p01.sy + (p11.sy - p01.sy) * uc;
+                  const mx = tx + (bx - tx) * vc;
+                  const my = ty + (by - ty) * vc;
+                  // Encendido propio de la celda física: sube y baja con fundido, a su ritmo (sin parpadeo seco)
+                  let env = 0;
+                  const h1 = cellHash(wc + 31, wr + lap * 977 + 19);
+                  if (h1 < 0.4) {
+                    const per = 7 + cellHash(wc + 57, wr + lap * 977 + 83) * 7;
+                    const ph = (t / per + cellHash(wc + 11, wr + lap * 977 + 5)) % 1;
+                    env = sstep(0, 0.1, ph) * (1 - sstep(0.26, 0.4, ph));
+                  }
+                  const nF = noise2(wc * 0.21 + t * 0.09, wr * 0.17 + lap * 0.33 + t * 0.07);
+                  const nF2 = noise2(wc * 0.13 - t * 0.05, wr * 0.29 + t * 0.11);
+                  env = Math.max(env, idleMix * Math.max(0, nF - 0.42) * 1.15);
+                  env *= 0.82 + 0.28 * nF2;
+                  let tgt = 0;
+                  if (hoverNear) {
+                    const d = Math.hypot(mx - mouse.px, (my - mouse.py) * 1.45);
+                    if (d < F_HOVER_R) {
+                      const prox = 1 - d / F_HOVER_R;
+                      tgt = prox * prox * 1.1;
+                    }
+                  }
+                  if (envBoost > 0.18) tgt = Math.max(tgt, Math.min(0.85, envBoost * 0.8));
+                  const curH = floorCellHeat[ci];
+                  const nh = curH + (tgt - curH) * (tgt > curH ? 0.3 : 0.06);
+                  floorCellHeat[ci] = nh < 0.003 ? 0 : nh;
+                  const v = Math.max(env * depthA * 0.75, nh);
+                  if (v < 0.05) continue;
+                  const lvl = Math.min(LED_LV, Math.max(1, Math.round(v * LED_LV)));
+                  // Subcelda con pequeño margen (cada LED se lee como pieza propia)
+                  const kk = 0.05 + 0.12 * nF2;
+                  const pts4: number[] = [];
+                  for (let q = 0; q < 4; q++) {
+                    const uu = u0 + (q === 1 || q === 2 ? 0.5 : 0);
+                    const vv = v0 + (q >= 2 ? 0.5 : 0);
+                    const ttx = p00.sx + (p10.sx - p00.sx) * uu;
+                    const tty = p00.sy + (p10.sy - p00.sy) * uu;
+                    const bbx = p01.sx + (p11.sx - p01.sx) * uu;
+                    const bby = p01.sy + (p11.sy - p01.sy) * uu;
+                    const qx = ttx + (bbx - ttx) * vv;
+                    const qy = tty + (bby - tty) * vv;
+                    pts4.push(qx + (mx - qx) * kk, qy + (my - qy) * kk);
+                  }
+                  const dst = ledP[lvl];
+                  dst.moveTo(pts4[0], pts4[1]);
+                  dst.lineTo(pts4[2], pts4[3]);
+                  dst.lineTo(pts4[4], pts4[5]);
+                  dst.lineTo(pts4[6], pts4[7]);
+                  dst.closePath();
+                  // Sin trazo blanco en el horizonte: ahí se funde en una banda quemada
+                  if (lvl >= 3 && dn > 0.22) {
+                    ledS.moveTo(pts4[0], pts4[1]);
+                    ledS.lineTo(pts4[2], pts4[3]);
+                    ledS.lineTo(pts4[4], pts4[5]);
+                    ledS.lineTo(pts4[6], pts4[7]);
+                    ledS.closePath();
+                  }
+                }
+              }
+            }
+          }
           ctx.save();
-          ctx.translate(scanX, scanY);
-          ctx.scale(1, 0.42);
-          ctx.fillStyle = holoG;
-          ctx.beginPath();
-          ctx.arc(0, 0, scanR, 0, Math.PI * 2);
-          ctx.fill();
+          for (let i = 1; i <= LED_LV; i++) {
+            // Vidrio gris pizarra translúcido: más nivel = más presencia
+            ctx.fillStyle = `rgba(92, 104, 122, ${(0.035 + i * 0.045).toFixed(3)})`;
+            ctx.fill(ledP[i]);
+          }
           ctx.restore();
         }
 
-        // Superficie del mar de datos 3D
-        // Un solo degradado compartido para todas las filas: la profundidad entra por globalAlpha
-        const rowGrad = ctx.createLinearGradient(0, 0, w, 0);
-        rowGrad.addColorStop(0, "rgba(2, 132, 199, 0.7)");
-        rowGrad.addColorStop(0.5, "rgba(2, 132, 199, 1)");
-        rowGrad.addColorStop(1, "rgba(2, 132, 199, 0.7)");
-        ctx.strokeStyle = rowGrad;
-        for (let rz = ROWS - 1; rz >= 0; rz--) {
-          const row = grid[rz];
-          ctx.globalAlpha = 0.06 + row[0].depthNorm * 0.34;
-          ctx.beginPath();
-          for (let cx = 0; cx < COLS; cx++) {
-            const p = row[cx];
-            if (cx === 0) ctx.moveTo(p.sx, p.sy);
-            else ctx.lineTo(p.sx, p.sy);
-          }
-          ctx.lineWidth = 0.65 + row[0].depthNorm * 0.9;
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-
-        // Brillo de interacción: las filas se encienden al pasar el mouse sobre el agua
-        if (mouse.active) {
-          ctx.lineCap = "round";
-          for (let rz = ROWS - 1; rz >= 0; rz--) {
-            const row = grid[rz];
-            let pen = false;
-            let maxR = 0;
-            ctx.beginPath();
-            for (let cx = 0; cx < COLS; cx++) {
-              const p = row[cx];
-              if (p.rip > 0.12) {
-                if (p.rip > maxR) maxR = p.rip;
-                if (!pen) ctx.moveTo(p.sx, p.sy);
-                else ctx.lineTo(p.sx, p.sy);
-                pen = true;
-              } else {
-                pen = false;
-              }
-            }
-            if (maxR > 0) {
-              ctx.strokeStyle = `rgba(125, 211, 252, ${(maxR * 0.34 * (0.35 + row[0].depthNorm * 0.65)).toFixed(3)})`;
-              ctx.lineWidth = 0.8 + row[0].depthNorm * 1.1 + maxR * 1.2;
-              ctx.stroke();
-            }
-          }
-        }
-
-        for (let cx = 0; cx < COLS; cx += 2) {
-          ctx.beginPath();
-          for (let rz = ROWS - 1; rz >= 0; rz--) {
-            const p = grid[rz][cx];
-            if (rz === ROWS - 1) ctx.moveTo(p.sx, p.sy);
-            else ctx.lineTo(p.sx, p.sy);
-          }
-          ctx.strokeStyle = "rgba(15, 23, 42, 0.085)";
-          ctx.lineWidth = 0.7;
-          ctx.stroke();
-        }
+        // Sin meridianos ni paralelos trazados: la lectura del piso queda en las celdas y sus brillos
 
         // Brillo especular bajo el cursor: el agua responde a la posición del puntero
-        if (mouse.active) {
+        if (mouse.active && pathMix < 0.55) {
           const sheenR = Math.min(190, Math.max(90, w * 0.12));
           const sheen = ctx.createRadialGradient(mouse.px, mouse.py, 0, mouse.px, mouse.py, sheenR);
           sheen.addColorStop(0, "rgba(255, 255, 255, 0.1)");
@@ -3654,7 +4261,8 @@
           ctx.fill();
         }
 
-        // Espuma estática: destellos cortos y tenues sobre las crestas de la malla
+        // En Vacío no hay trazos de espuma (se leían como líneas). En otros modos se mantienen cortos.
+        if (!heatOn) {
         ctx.save();
         ctx.lineCap = "round";
         for (let rz = 3; rz < ROWS; rz += 2) {
@@ -3663,7 +4271,7 @@
           for (let cx = 1; cx < COLS - 1; cx += 3) {
             const p = row[cx];
             const tw = 0.5 + 0.5 * Math.sin(cx * 0.73 + rz * 0.41);
-            const a = (0.16 + 0.24 * near) * p.elev * (0.5 + 0.5 * tw);
+            const a = (0.16 + 0.24 * near) * p.elev * (0.5 + 0.5 * tw) * (1 - pathMix);
             if (a < 0.015) continue;
             const len = 2 + near * 6 + p.elev * 5;
             ctx.strokeStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
@@ -3675,6 +4283,45 @@
           }
         }
         ctx.restore();
+        }
+
+        // Velo suave sobre el piso lejano (sin línea de corte): las montañas se apoyan en el piso
+        const joinH = Math.min(64, h * 0.085);
+        const joinG = ctx.createLinearGradient(0, coastY - 4, 0, coastY + joinH);
+        joinG.addColorStop(0, "rgba(186, 194, 204, 0)");
+        joinG.addColorStop(0.12, "rgba(186, 194, 204, 0.55)");
+        joinG.addColorStop(0.4, "rgba(186, 194, 204, 0.4)");
+        joinG.addColorStop(1, "rgba(186, 194, 204, 0)");
+        ctx.fillStyle = joinG;
+        ctx.fillRect(0, coastY - 4, w, joinH + 4);
+
+        // Bruma nublada texturada en la unión (grises, sin banda blanca ni barra vertical)
+        if (heatOn) {
+          ctx.save();
+          for (let i = 0; i < 22; i++) {
+            const u = (i / 22 + t * 0.006 * (i % 2 ? 1 : -0.55)) % 1;
+            const cx = (u * 1.24 - 0.12) * w;
+            const n1 = noise2(i * 1.7, t * 0.05 + i * 0.3);
+            const n2 = noise2(i * 2.9 + 4, t * 0.03);
+            const cy = coastY - 10 + n1 * 22;
+            const rx = 80 + Math.abs(n2) * 110 + (i % 3) * 22;
+            const ry = 14 + Math.abs(n1) * 18;
+            const a = 0.11 + Math.abs(n1) * 0.12;
+            const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rx);
+            cg.addColorStop(0, `rgba(186, 194, 206, ${a.toFixed(3)})`);
+            cg.addColorStop(0.4, `rgba(176, 184, 196, ${(a * 0.6).toFixed(3)})`);
+            cg.addColorStop(1, "rgba(176, 184, 196, 0)");
+            ctx.fillStyle = cg;
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.scale(1, Math.max(0.16, ry / rx));
+            ctx.beginPath();
+            ctx.arc(0, 0, rx, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          ctx.restore();
+        }
 
         // Las crestas de la onda del entorno tiñen de verde-agua los tramos de fila que atraviesan
         if (scanActiveHere && envRipples.length) {
@@ -5078,6 +5725,8 @@
           const row = grid[rz];
           const nextRow = grid[rz + 1];
           const dn = row[0].depthNorm;
+          // Costura del reciclado: la banda entre filas de profundidades opuestas se descarta
+          if (Math.abs(dn - nextRow[0].depthNorm) > 0.5) continue;
 
           // Gradiente horizontal continuo con la luz de cada cresta y la sombra de cada valle
           const band = rctx.createLinearGradient(row[0].sx, 0, row[COLS - 1].sx, 0);
@@ -6501,6 +7150,7 @@
         const dt = lastFrameMs ? Math.min(0.05, Math.max(0.004, (nowMs - lastFrameMs) / 1000)) : 0.016;
         if (lastFrameMs) frameEma += (nowMs - lastFrameMs - frameEma) * 0.05;
         lastFrameMs = nowMs;
+        idleMix += ((nowMs - mouseMovedAt > 1500 ? 1 : 0) - idleMix) * (1 - Math.pow(1 - 0.08, dt / 0.016));
         if (frameEma > 60) lowQuality = true;
         else if (frameEma < 36) lowQuality = false;
 
@@ -6547,18 +7197,11 @@
         }
 
         // Inmersión física al scrollear: más terreno ecológico y arquitectura sobre un océano con textura viva
-        // Cámara de exploración: en Vacío la vista hace yaw/pitch suave siguiendo el cursor (o un barrido lento sin cursor)
-        // y un lente holográfico magnifica el sector escaneado. El mar y las cordilleras cambian de perspectiva, no es una pintura fija.
+        // El piso NO sigue al cursor: la cámara queda quieta y el camino solo
+        // se mueve con su propia animación de avance.
         const expOn = fullReality || engineerMode ? 0 : 1;
-        // Cámara viva: el cursor panea suavemente el cielo, las cordilleras y el mar.
-        // El paralaje es por capas (las cumbres cercanas se desplazan más) y solo
-        // se activa en Vacío; en Interfaz/Datos la escena queda estable para trabajar.
-        const lookX = mouse.active ? Math.max(-1, Math.min(1, mouse.tx)) : 0;
-        const lookY = mouse.active ? Math.max(-1, Math.min(1, (mouse.py / h - 0.5) * 2)) : 0;
-        const expYawT = lookX * 0.3;
-        const expPitchT = lookY * 0.24;
-        expYaw += (expYawT * expOn - expYaw) * 0.045;
-        expPitch += (expPitchT * expOn - expPitch) * 0.045;
+        expYaw += (0 - expYaw) * 0.045;
+        expPitch += (0 - expPitch) * 0.045;
         const lensTX = mouse.active ? mouse.sx : w * 0.5 + Math.sin(t * 0.21) * w * 0.3;
         const lensTY = mouse.active ? mouse.sy : h * 0.66 + Math.cos(t * 0.27) * h * 0.1;
         expLensX += (lensTX - expLensX) * 0.3;
@@ -6598,9 +7241,17 @@
 
         const grid: Projected[][] = [];
         const sky: SkyPt[][] = [];
+        // El piso avanza hacia el visitante: cada fila se recicla al salir del borde
+        // inferior (fuera de pantalla) y reaparece en el horizonte.
+        // En Vacío el piso es un camino plano que avanza; en Interfaz vuelve el mar
+        const wantPath = fullReality || engineerMode ? 0 : 1;
+        pathMix += (wantPath - pathMix) * 0.05;
+        const ampK = 1 - 0.86 * pathMix;
+        const wavT = t * (1 - pathMix * 0.92);
+        const floorScroll = (t * 0.075) % 1;
         for (let rz = 0; rz < ROWS; rz++) {
           const row: Projected[] = [];
-          const u = rz / (ROWS - 1);
+          const u = ((rz / ROWS - floorScroll) % 1 + 1) % 1;
           const z = -130 + Math.pow(u, 2.15) * 6600;
           const depthNorm = 1 - u;
           const scale = fov / (fov + z);
@@ -6608,14 +7259,17 @@
 
           for (let cx = 0; cx < COLS; cx++) {
             const baseGx = (cx - (COLS - 1) / 2) * SEP_X * (1 + u * 3.9) - camX;
-            const ph1 = cx * 0.22 + rz * 0.16 - t * 1.55;
-            const ph2 = cx * 0.15 - rz * 0.28 + t * 1.15;
-            const ph3 = (cx + rz) * 0.11 - t * 0.85;
-            const ph4 = cx * 0.31 - rz * 0.12 + t * 1.9;
+            // Fase anclada al mundo (2π·u, ciclos enteros): las olas viajan con el piso
+            // que avanza y el reciclado de filas no deja costura.
+            const wu = u * 6.283185307179586;
+            const ph1 = cx * 0.22 + wu - wavT * 1.55;
+            const ph2 = cx * 0.15 - wu * 2 + wavT * 1.15;
+            const ph3 = cx * 0.11 + wu - wavT * 0.85;
+            const ph4 = cx * 0.31 - wu + wavT * 1.9;
 
             let y =
-              (Math.sin(ph1) * 52 + Math.cos(ph2) * 38 + Math.sin(ph3) * 22 + Math.sin(ph4) * 10) * waveAtten;
-            const gx = baseGx + (Math.cos(ph1) * 18 + Math.sin(ph2) * 12) * waveAtten;
+              (Math.sin(ph1) * 52 + Math.cos(ph2) * 38 + Math.sin(ph3) * 22 + Math.sin(ph4) * 10) * waveAtten * ampK;
+            const gx = baseGx + (Math.cos(ph1) * 18 + Math.sin(ph2) * 12) * waveAtten * ampK;
 
             const baseSx = vpX + gx * scale;
             const baseSy = vanishY + (camY + y) * scale;
@@ -6630,10 +7284,7 @@
               }
             }
 
-            // El cursor levanta el agua: onda local que se suma al oleaje
-            if (rip > 0) {
-              y -= rip * rip * 26 * waveAtten;
-            }
+            // El cursor no deforma el piso: solo deja el brillo de fila (sin onda local)
 
             // Onda del entorno: solo tiñe el mar (no deforma la superficie, así no se ve como plastilina)
             const env = envRipples.length ? envField(baseSx, baseSy, 2.1) : 0;
@@ -6657,13 +7308,15 @@
         domeF = Math.max(120, exactCoastY / (Math.tan(domeP) + Math.tan((58 * Math.PI) / 180 - domeP)));
         domeCy = exactCoastY - domeF * Math.tan(domeP);
         domeVx = vpX;
-        const azMax = Math.min(89.5, (Math.atan(((w * 0.5 + 60) * Math.cos(domeP)) / domeF) * 180) / Math.PI + 12);
+        const azMax = Math.min(89.5, (Math.atan(((w * 0.65 + 140) * Math.cos(domeP)) / domeF) * 180) / Math.PI + 18);
         const azN = Math.ceil(azMax / 6);
-        for (let alt = 85; alt >= 0; alt -= 5) {
+        // Parallax del cielo: más lento que el piso (floorScroll usa 0.075)
+        const skyScrollAz = t * 0.85;
+        for (let alt = 88; alt >= 0; alt = alt === 0 ? -1 : Math.max(0, alt - 5.5)) {
           const skyRow: SkyPt[] = [];
           for (let k = -azN; k <= azN; k++) {
-            const q = skyDir(alt, k * 6);
-            skyRow.push({ x: q.x, y: q.y, scale: 1, depthNorm: 0.25 + 0.6 * (alt / 85) });
+            const q = skyDir(alt, k * 6 + skyScrollAz);
+            skyRow.push({ x: q.x, y: q.y, scale: 1, depthNorm: 0.25 + 0.6 * (alt / 88) });
           }
           sky.push(skyRow);
         }
@@ -6731,7 +7384,8 @@
         ctx.restore();
 
         if (!reduce && inView && !document.hidden) {
-          t += 0.015;
+          // Avance por tiempo real (no por frame): si un frame se atrasa, la escena no se "pega"
+          t += 0.015 * (dt / 0.016);
           raf = requestAnimationFrame(drawFrame);
         } else {
           raf = 0;
