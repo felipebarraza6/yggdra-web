@@ -108,7 +108,7 @@ body {
 }
 
 .lab-orbit {
-  display: none;
+  display: block;
 }
 
 .lab-mesh {
@@ -121,11 +121,11 @@ body {
 }
 
 .lab-stars {
-  display: none;
+  display: block;
 }
 
 .lab-orbit {
-  display: none;
+  display: block;
 }
 
 @keyframes lab-orbit-spin {
@@ -2611,7 +2611,7 @@ html .hero--sea.is-engineer-mode .lab-field {
 }
 
 /* Aparición pausada y escalonada de todo el hero */
-/* Entrada tipo plano: barrido horizontal nítido, como el destello de ARQ, sin desenfoque */
+/* Entrada tipo plano: barrido horizontal nítido, como el destello de YARQ, sin desenfoque */
 .hero-stagger {
   opacity: 0;
   transform: translateY(8px);
@@ -2856,7 +2856,7 @@ html .hero--sea.is-engineer-mode .lab-field {
   transform: translateY(6px);
 }
 
-/* Sin halo ni drop-shadow detrás de ARQ: el cielo ya da el contraste */
+/* Sin halo ni drop-shadow detrás de YARQ: el cielo ya da el contraste */
 .hero-copy-base .yarq-3d {
   filter: none;
 }
@@ -4713,4 +4713,68 @@ html[data-theme="dark"] body .impact-strip .num {
   .mode-toggle {
     display: none;
   }
+}
+
+
+/* ============================================================
+   Starlit sky design (from 006fa8a) - appended
+   ============================================================ */
+@keyframes star-drift {
+  from { transform: translateY(0); }
+  to { transform: translateY(-40px); }
+}
+
+.void-field {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse 55% 45% at 15% 0%, rgba(46, 196, 212, 0.18), transparent 58%),
+    radial-gradient(ellipse 45% 40% at 90% 8%, rgba(20, 138, 152, 0.14), transparent 55%),
+    radial-gradient(ellipse 70% 50% at 50% 100%, rgba(0, 0, 0, 0.55), transparent 60%),
+    linear-gradient(180deg, #0e171c 0%, var(--bg) 40%, var(--bg-deep) 100%);
+}
+.void-field::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(1.5px 1.5px at 12% 18%, rgba(255, 255, 255, 0.55), transparent),
+    radial-gradient(1px 1px at 28% 42%, rgba(46, 196, 212, 0.7), transparent),
+    radial-gradient(1.5px 1.5px at 64% 22%, rgba(255, 255, 255, 0.4), transparent),
+    radial-gradient(1px 1px at 78% 58%, rgba(46, 196, 212, 0.55), transparent),
+    radial-gradient(1px 1px at 44% 72%, rgba(16, 28, 34, 0.4), transparent),
+    radial-gradient(1.5px 1.5px at 88% 82%, rgba(255, 255, 255, 0.35), transparent);
+  animation: star-drift 40s linear infinite;
+}
+
+/* Dark blue theme variables override for starlit sky */
+:root {
+  --bg: #0b1216;
+  --bg-deep: #060a0c;
+  --void: #0e171c;
+  --glass: rgba(16, 28, 34, 0.72);
+  --glass-strong: rgba(18, 32, 38, 0.88);
+  --glass-border: rgba(120, 180, 190, 0.16);
+  --line: rgba(120, 180, 190, 0.1);
+  --line-strong: rgba(120, 180, 190, 0.22);
+  --text: #e8f2f4;
+  --text-muted: #8aa3ab;
+  --accent: #2ec4d4;
+  --accent-mid: #0284c7;
+  --accent-soft: rgba(46, 196, 212, 0.12);
+  --accent-strong: #7dd3fc;
+  --ink: #09101a;
+  --warn: #b45309;
+  --active: #0284c7;
+  --migrating: #0284c7;
+  --legacy: #64748b;
+}
+html[data-theme="dark"] {
+  --bg: #060a12;
+  --bg-deep: #03060c;
+  --void: #0a1220;
+  --glass: rgba(16, 28, 34, 0.88);
+  --glass-strong: rgba(18, 32, 38, 0.94);
 }

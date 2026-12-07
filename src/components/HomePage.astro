@@ -1,0 +1,1781 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { MODE_META, MODE_SLUG, type HeroModeId } from "../lib/modes";
+import DataSea3D from "../components/DataSea3D.astro";
+import YarqParticleTitle from "../components/YarqParticleTitle.astro";
+import HeroSigil from "../components/HeroSigil.astro";
+import AbyssArchitecture from "../components/AbyssArchitecture.astro";
+import { counts } from "../lib/data";
+import {
+  brand,
+  services,
+  showcase,
+  consumerBrands,
+} from "../lib/identity";
+
+interface Props {
+  mode?: HeroModeId;
+  /** La raíz "/" mantiene los metadatos generales del sitio */
+  root?: boolean;
+}
+const { mode = "clean", root = false } = Astro.props;
+const meta = root ? {} : MODE_META[mode];
+const heroModeClass = mode === "color" ? "is-full-reality" : mode === "engineer" ? "is-engineer-mode" : "is-clean-mode";
+const colorCopy = {
+  h: "Mejorar es demostrable",
+  l: "Todo sistema que mejora parte de una línea base: cuánta energía se usa, cuánta agua se extrae, qué aire se respira, qué sale del mar. Con esa referencia, cada mejora se demuestra y no se declara; con datos abiertos, esa demostración deja de ser privilegio de pocos y pasa a comunidades, organizaciones y personas de todo el país.",
+};
+
+const engineerCopy = {
+  h: "Los datos alimentan las decisiones de toda la arquitectura",
+  lede: "Cada registro, de cualquier fuente, se integra, se normaliza y se observa. El impacto es global: en la operación y en toda la arquitectura.",
+  tabs: {
+    fuentes: `yarq@datos:~$ cat /etc/yarq/fuentes.yaml
+# Fuentes de datos: borde, sistemas y servicios
+origins:    sensors, meters, apps, files, apis
+transport:  MQTT | LoRaWAN | Modbus | NB-IoT | 4–20 mA | HTTPS
+model:      record { ts, src, proto, kind, value, unit }
+# Un modelo, muchos orígenes. Sin registros ocultos.
+yarq@datos:~$`,
+    protocolos: `yarq@datos:~$ yarq proto ls
+  MQTT      qos 1      topic   site/{id}/record
+  LoRaWAN   class A    payload cayennelpp
+  Modbus    RTU/TCP    holding / input regs
+  NB-IoT    UDP/CoAP   uplink  confirmed
+  4–20 mA   ADC        escala  a unidad de ingeniería
+  HTTPS     REST       POST    /v1/readings
+yarq@datos:~$`,
+    flujo: `yarq@datos:~$ yarq flow status
+  ingest      edge · TLS
+  validate()  schema + rango + ts
+  queue       at-least-once
+  publish     POST /v1/readings
+  observe     lag, drop, latencia
+yarq@datos:~$`,
+  },
+};
+
+const base = import.meta.env.BASE_URL;
+
+function pieceHref(piece: (typeof showcase)[number]) {
+  if (piece.appId) return `${base}apps/${piece.appId}/`;
+  return piece.externalUrl || `${base}apps/`;
+}
+
+function isExternal(piece: (typeof showcase)[number]) {
+  return !piece.appId && !!piece.externalUrl;
+}
+---
+
+<BaseLayout {...meta} home initialMode={mode}>
+  <section class:list={["hero", "hero--lab", "hero--sea", heroModeClass]} data-initial-mode={mode} data-mode={mode}>
+    <DataSea3D initialMode={mode} />
+    <div class="wrap hero-compose hero-compose--lab hero-compose--sea">
+      <div class="hero-stage-copy">
+        <div class="hero-copy-stack">
+          <div class="hero-copy-base">
+            {mode === "color" ? (
+              <div class="water-plate">
+                <h1 class="hero-headline hero-intro-fade">{colorCopy.h}</h1>
+                <p class="lede hero-intro-fade">{colorCopy.l}</p>
+                <div class="water-reflect" data-water-reflect aria-hidden="true"></div>
+              </div>
+            ) : (
+              <>
+                <h1 class="hero-headline hero-intro-fade">
+                  Damos estructura al <HeroSigil />
+                </h1>
+                <p class="lede hero-intro-fade">{brand.lede}</p>
+              </>
+            )}
+            <div class="hero-mark-lockup">
+              <YarqParticleTitle initialMode={mode} />
+            </div>
+          </div>
+          <div class="hero-copy-dark-lens" data-hero-dark-lens aria-hidden="true">
+            <span class="hero-headline">{mode === "color" ? colorCopy.h : <>Damos estructura al <HeroSigil /></>}</span>
+            <span class="lede">{mode === "color" ? colorCopy.l : brand.lede}</span>
+            <span class="hero-mark-slot hero-mark-lockup" aria-hidden="true"></span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <div class="hero-datos-copy" data-datos-copy hidden>
+      <div class="hero-datos-center" data-datos-center>
+        <div class="hero-datos-title-wrap">
+          <h1 class="hero-datos-title hero-datos-title--sizer" aria-hidden="true">{engineerCopy.h}</h1>
+          <h1 class="hero-datos-title" data-datos-headline><span data-datos-h-typed></span><span class="hero-datos-blockcur is-idle" data-datos-h-cursor aria-hidden="true">█</span></h1>
+        </div>
+        <div class="hero-datos-lede-wrap">
+          <p class="hero-datos-lede hero-datos-lede--sizer" aria-hidden="true">{engineerCopy.lede}</p>
+          <p class="hero-datos-lede" data-datos-lede><span data-datos-l-typed></span><span class="hero-datos-blockcur is-idle" data-datos-l-cursor aria-hidden="true">█</span></p>
+        </div>
+      </div>
+      <aside class="hero-datos-panel is-collapsed" data-datos-panel>
+        <button type="button" class="hero-datos-panel__toggle" data-datos-toggle aria-expanded="false" aria-controls="hero-datos-console" id="hero-datos-toggle">
+          <span class="hero-datos-panel__prompt">$ ssh yarq@datos</span><span class="term-cursor" aria-hidden="true">_</span>
+        </button>
+        <div class="hero-datos-panel__console" id="hero-datos-console" role="region" aria-label="Consola de la capa de datos" hidden>
+          <header class="hero-datos-panel__bar">
+            <span class="hero-datos-panel__host">yarq@datos</span>
+            <div class="hero-datos-panel__tabs" role="tablist" aria-label="Vistas de la consola">
+              <button type="button" class="hero-datos-tab is-active" role="tab" data-datos-tab="fuentes" aria-selected="true">fuentes</button>
+              <button type="button" class="hero-datos-tab" role="tab" data-datos-tab="protocolos" aria-selected="false">protocolos</button>
+              <button type="button" class="hero-datos-tab" role="tab" data-datos-tab="flujo" aria-selected="false">flujo</button>
+            </div>
+          </header>
+          <div class="hero-datos-panel__body">
+            <pre class="hero-datos-term hero-datos-term--sizer" data-datos-sizer aria-hidden="true">{engineerCopy.tabs.flujo}</pre>
+            <pre class="hero-datos-term" data-datos-term><span data-datos-typed></span><span class="term-cursor" data-datos-cursor aria-hidden="true">▍</span></pre>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Refracción del agua para el texto de Sustentabilidad (solo durante su aparición) -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+      <filter id="water-ripple" x="-4%" y="-40%" width="108%" height="180%" color-interpolation-filters="sRGB">
+        <feTurbulence id="water-ripple-turb" type="fractalNoise" baseFrequency="0.007 0.045" numOctaves="1" seed="4" result="n" />
+        <feDisplacementMap id="water-ripple-disp" in="SourceGraphic" in2="n" scale="0" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </svg>
+
+    <!-- Selector de vista: VOID (inicial) · Interfaz · Datos -->
+    <div class="hero-eco-hud" data-hero-hud>
+      <!-- Pista discreta en modo Datos antes de hacer clic en un elemento -->
+      <div class="eco-panel eco-panel--data-hint" data-analysis-hint>
+        <span class="eco-panel__dot" aria-hidden="true"></span>
+        <span>Haz clic para ver</span>
+      </div>
+
+      <template data-home-copy>
+        <h1>Damos estructura al <HeroSigil /></h1>
+        <p>{brand.lede}</p>
+      </template>
+
+      <div class="mode-toggle" role="group" aria-label="Vista del sistema">
+        <button type="button" class:list={["mode-toggle__btn", { "is-active": mode === "clean" }]} data-mode-btn="clean" aria-pressed={mode === "clean" ? "true" : "false"}>VOID</button>
+        <button type="button" class:list={["mode-toggle__btn", { "is-active": mode === "color" }]} data-mode-btn="color" aria-pressed={mode === "color" ? "true" : "false"}>Sustentabilidad</button>
+        <button type="button" class:list={["mode-toggle__btn", { "is-active": mode === "engineer" }]} data-mode-btn="engineer" aria-pressed={mode === "engineer" ? "true" : "false"}>Datos</button>
+      </div>
+    </div>
+
+    <!-- Tarjeta expandida en el lugar de la etiqueta clickeada (Interfaz) -->
+    <div class="eco-panel node-popover eco-panel--iface-detail" data-node-popover data-iface-detail hidden>
+      <div class="eco-panel__head">
+        <span class="eco-panel__dot" aria-hidden="true"></span>
+        <span class="eco-panel__title" data-if-title>NODO EN VIVO</span>
+        <span class="eco-panel__badge" data-if-speed>—</span>
+        <button type="button" class="eco-panel__exit" data-if-close aria-label="Cerrar detalle">×</button>
+      </div>
+      <div class="if-main">
+        <div class="if-val">
+          <strong data-if-value>—</strong>
+          <span data-if-unit></span>
+        </div>
+        <span class="if-action" data-if-action>—</span>
+      </div>
+      <div class="if-users">
+        <div class="if-users__row">
+          <span>Nivel dentro del rango</span>
+          <strong data-if-users>—</strong>
+        </div>
+        <div class="if-users__track"><i data-if-bar style="width: 68%"></i></div>
+      </div>
+    </div>
+
+    <!-- Tarjeta expandida en el lugar de la etiqueta clickeada (Q Data · Análisis en vivo) -->
+    <div class="eco-panel node-popover eco-panel--analysis eco-panel--tag" data-node-popover data-analysis-panel data-tag-modal role="dialog" aria-modal="false" aria-label="Lectura del nodo" hidden>
+      <div class="eco-panel__head">
+        <span class="eco-panel__dot" data-tm-dot aria-hidden="true"></span>
+        <span class="eco-panel__title" data-an-host data-tm-host>node@yarq</span>
+        <span class="eco-panel__latency" data-an-clock data-tm-status>OK</span>
+        <button type="button" class="eco-panel__exit" data-an-close data-tm-close aria-label="Cerrar">×</button>
+      </div>
+      <div class="tag-modal__body" data-tm-body>
+        <div class="tag-modal__row"><span class="tag-modal__k">fuente</span><span class="tag-modal__v" data-tm-src>—</span></div>
+        <div class="tag-modal__row"><span class="tag-modal__k">proto</span><span class="tag-modal__v" data-tm-proto>—</span></div>
+        <div class="tag-modal__row"><span class="tag-modal__k">valor</span><span class="tag-modal__v" data-tm-val>—</span></div>
+        <div class="tag-modal__row"><span class="tag-modal__k">último</span><span class="tag-modal__v" data-tm-last>—</span></div>
+      </div>
+    </div>
+
+
+
+    <!-- CTA sutiles hacia Servicios y Productos -->
+    <div class="hero-ctas" role="group" aria-label="Navegación principal">
+      <a class="hero-cta" href="${base}#capacidades" aria-label="Ver nuestros servicios">
+        <span>Servicios</span>
+      </a>
+      <a class="hero-cta" href="${base}#productos" aria-label="Ver nuestros productos">
+        <span>Productos</span>
+      </a>
+    </div>
+
+  </section>
+
+  <!-- 01 · Nosotros: inmersión al universo subacuático de infraestructura YARQ -->
+  {mode !== "engineer" && <AbyssArchitecture />}
+
+  <!-- 02 · Servicios (bahías técnicas con iconos obsidiana en capas) -->
+  <section id="capacidades" class="section-capabilities">
+    <div class="wrap">
+      <div class="section-head section-head--wide reveal">
+        <p class="section-kicker">Servicios</p>
+        <h2>Lo que entregamos en cada producto</h2>
+        <p>{brand.support}</p>
+      </div>
+      <div class="service-grid">
+        {
+          services.map((s, i) => (
+            <article class={`service-bay glass glass--interactive reveal reveal-delay-${(i % 3) + 1}`}>
+              <header class="service-bay__head">
+                <span class="service-bay__icon" aria-hidden="true">
+                  <svg viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                    {s.icon === "isolation" && (
+                      <>
+                        <polygon points="16,4 27,10 16,16 5,10" fill="#22d3ee" fill-opacity="0.22" stroke="#38bdf8" stroke-width="1.4" />
+                        <path d="M5 16l11 6 11-6" stroke="#818cf8" stroke-width="1.4" />
+                        <path d="M5 22l11 6 11-6" stroke="#c084fc" stroke-width="1.3" stroke-opacity="0.85" />
+                        <circle cx="16" cy="10" r="2" fill="#f8fafc" />
+                      </>
+                    )}
+                    {s.icon === "api" && (
+                      <>
+                        <polygon points="16,3.5 26.5,9.5 26.5,22.5 16,28.5 5.5,22.5 5.5,9.5" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.25" />
+                        <polygon points="16,9.5 21.5,12.7 21.5,19.3 16,22.5 10.5,19.3 10.5,12.7" fill="#6366f1" fill-opacity="0.28" stroke="#c084fc" stroke-width="1.4" />
+                        <path d="M16 3.5V9.5M26.5 22.5l-5-3.2M5.5 22.5l5-3.2" stroke="#22d3ee" stroke-width="1.4" />
+                        <circle cx="16" cy="16" r="1.8" fill="#f8fafc" />
+                      </>
+                    )}
+                    {s.icon === "infra" && (
+                      <>
+                        <polygon points="16,5 25.5,10.5 16,16 6.5,10.5" fill="#818cf8" fill-opacity="0.26" stroke="#c084fc" stroke-width="1.4" />
+                        <path d="M6.5 10.5v11L16 27l9.5-5.5v-11M16 16v11" stroke="#38bdf8" stroke-width="1.4" />
+                        <circle cx="16" cy="16" r="2.2" fill="#22d3ee" />
+                      </>
+                    )}
+                    {s.icon === "delivery" && (
+                      <>
+                        <ellipse cx="16" cy="16" rx="11.5" ry="5" transform="rotate(-28 16 16)" stroke="#22d3ee" stroke-width="1.35" />
+                        <ellipse cx="16" cy="16" rx="11.5" ry="5" transform="rotate(28 16 16)" stroke="#a855f7" stroke-width="1.35" stroke-opacity="0.85" />
+                        <circle cx="16" cy="16" r="3" fill="#f8fafc" />
+                        <circle cx="25.2" cy="11.2" r="1.8" fill="#22d3ee" />
+                      </>
+                    )}
+                    {s.icon === "telemetry" && (
+                      <>
+                        <circle cx="16" cy="16" r="11" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1.2" stroke-dasharray="2.5 3.5" />
+                        <path d="M5.5 16.5h4.8l3-7.5 3.8 12.8 3-7.2 2.2 1.9h4.2" stroke="#22d3ee" stroke-width="1.6" />
+                        <circle cx="17.1" cy="21.8" r="1.9" fill="#c084fc" />
+                      </>
+                    )}
+                    {s.icon === "agents" && (
+                      <>
+                        <circle cx="16" cy="16" r="4.2" fill="#f8fafc" />
+                        <circle cx="16" cy="16" r="9.8" stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="4.5 3.5" />
+                        <circle cx="16" cy="6.2" r="2" fill="#c084fc" />
+                        <circle cx="24.5" cy="20.9" r="2" fill="#22d3ee" />
+                        <circle cx="7.5" cy="20.9" r="2" fill="#818cf8" />
+                      </>
+                    )}
+                  </svg>
+                </span>
+                <span class="service-bay__tag">{s.code}</span>
+              </header>
+              <h3>{s.title}</h3>
+              <p>{s.body}</p>
+              {s.stack && (
+                <div class="service-bay__stack-row">
+                  {s.stack.map((tech) => (
+                    <span class="stack-pill">{tech}</span>
+                  ))}
+                </div>
+              )}
+            </article>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 · Productos -->
+  <section id="productos">
+    <div class="wrap">
+      <div class="section-head section-head--wide reveal">
+        <p class="section-kicker">Impacto y Productos</p>
+        <h2>Productos reales en operación</h2>
+        <p>
+          La mejor medida de nuestro trabajo son las plataformas que operan todos los días.
+        </p>
+      </div>
+
+      <!-- Barra de telemetría oscura de contraste -->
+      <div class="impact-strip impact-strip--space reveal">
+        <div class="impact-cell">
+          <div class="num">{counts.active}</div>
+          <div class="lbl">productos activos</div>
+        </div>
+        <div class="impact-cell">
+          <div class="num">{consumerBrands.length}</div>
+          <div class="lbl">marcas y núcleos</div>
+        </div>
+        <div class="impact-cell">
+          <div class="num">{counts.modules}</div>
+          <div class="lbl">módulos de dominio</div>
+        </div>
+        <div class="impact-cell">
+          <div class="num">{counts.migrating}</div>
+          <div class="lbl">en integración</div>
+        </div>
+      </div>
+
+      <div class="piece-grid">
+        {
+          showcase.map((piece, i) => {
+            const href = pieceHref(piece);
+            const external = isExternal(piece);
+            return (
+              <a
+                class={`piece-card glass glass--interactive reveal reveal-delay-${(i % 3) + 1}`}
+                href={href}
+                target={external ? "_blank" : undefined}
+                rel={external ? "noreferrer" : undefined}
+              >
+                <header class="piece-card__head">
+                  <div class="piece-card__id">
+                    <span class="brand-tile">
+                      {piece.logo ? (
+                        <img src={`${base}${piece.logo}`} alt={`Logo ${piece.name}`} loading="lazy" />
+                      ) : (
+                        <span>{piece.monogram || piece.name.slice(0, 2)}</span>
+                      )}
+                    </span>
+                    <div>
+                      <h3>{piece.name}</h3>
+                      <span class="piece-card__cat">{piece.category}</span>
+                    </div>
+                  </div>
+                  <span class="badge" data-status={piece.status}>
+                    {piece.status}
+                  </span>
+                </header>
+                <p>{piece.description}</p>
+                <span class="piece-card__link">
+                  <span>{external ? "Repositorio" : "Ver ficha técnica"}</span>
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </span>
+              </a>
+            );
+          })
+        }
+      </div>
+
+      <div class="consumers-block reveal">
+        <div class="consumers-block__head">
+          <p class="section-kicker">En operación</p>
+          <h3>Organizaciones que operan con productos YARQ</h3>
+        </div>
+        <div class="consumer-grid">
+          {
+            consumerBrands.map((c) => (
+              <a class="consumer-card glass glass--interactive" href={`${base}apps/${c.appId}/`}>
+                <div class="consumer-card__top">
+                  <span class="brand-tile brand-tile--sm">
+                    {c.logo ? (
+                      <img src={`${base}${c.logo}`} alt={`Logo ${c.name}`} loading="lazy" />
+                    ) : (
+                      <span>{c.monogram || c.name.slice(0, 2)}</span>
+                    )}
+                  </span>
+                  <div>
+                    <h4>{c.name}</h4>
+                    <span class="consumer-card__sector">{c.sector}</span>
+                  </div>
+                </div>
+                <p>{c.role}</p>
+                <span class="consumer-card__prod">{c.product}</span>
+              </a>
+            ))
+          }
+        </div>
+      </div>
+
+      <p class="section-actions reveal">
+        <a class="btn btn-ghost" href={`${base}apps/`}>Ver catálogo completo ({counts.total} apps)</a>
+      </p>
+    </div>
+  </section>
+
+  <!-- 04 · Portal sideral de cierre -->
+  <section class="section-close">
+    <div class="wrap">
+      <div class="cta-band cta-band--space reveal">
+        <span class="cta-band__orbit" aria-hidden="true"></span>
+        <p class="section-kicker">YARQ · Propósito digital</p>
+        <h2>Digitalicemos lo que mueve al mundo real</h2>
+        <p>
+          Tecnología pensada para operar todos los días, escalar con orden y construir un futuro más conectado.
+        </p>
+        <div class="cta-row cta-row--center">
+          <a class="btn btn-light" href={`${base}#yarq`}>Ver arquitectura</a>
+          <a class="btn btn-ghost-dark" href={`${base}apps/`}>Explorar catálogo</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    // Ø del titular: alterna el tema claro/oscuro de todo el sitio (html[data-theme="dark"])
+    const rootEl = document.documentElement;
+    const toggleTheme = () => {
+      const next = rootEl.dataset.theme === "dark" ? "light" : "dark";
+      if (next === "dark") rootEl.dataset.theme = "dark";
+      else delete rootEl.dataset.theme;
+      try {
+        localStorage.setItem("yg-theme", next);
+      } catch {}
+      window.dispatchEvent(new CustomEvent("yarq:theme", { detail: { theme: next } }));
+    };
+    document.addEventListener("click", (e) => {
+      const el = (e.target as HTMLElement | null)?.closest?.("[data-theme-toggle]");
+      if (!el) return;
+      e.preventDefault();
+      toggleTheme();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const el = (e.target as HTMLElement | null)?.closest?.("[data-theme-toggle]");
+      if (!el) return;
+      e.preventDefault();
+      toggleTheme();
+    });
+  </script>
+
+  <script>
+    // Respaldo: si la entrada por microdatos no corre, el texto aparece igual
+    window.setTimeout(() => {
+      document.querySelector(".hero--sea")?.classList.add("is-text-in");
+    }, 5200);
+  </script>
+
+  <script>
+    // Consola del modo Datos: panel a la derecha, escritura carácter a carácter.
+    const datosHost = document.querySelector<HTMLElement>("[data-datos-copy]");
+    const datosTyped = document.querySelector<HTMLElement>("[data-datos-typed]");
+    const datosTerm = document.querySelector<HTMLElement>("[data-datos-term]");
+    const datosHero = document.querySelector<HTMLElement>(".hero--sea");
+    const DATOS_TABS: Record<string, string> = {
+      fuentes: `yarq@datos:~$ cat /etc/yarq/fuentes.yaml
+# Fuentes de datos: borde, sistemas y servicios
+origins:    sensors, meters, apps, files, apis
+transport:  MQTT | LoRaWAN | Modbus | NB-IoT | 4–20 mA | HTTPS
+model:      record { ts, src, proto, kind, value, unit }
+# Un modelo, muchos orígenes. Sin registros ocultos.
+yarq@datos:~$`,
+      protocolos: `yarq@datos:~$ yarq proto ls
+  MQTT      qos 1      topic   site/{id}/record
+  LoRaWAN   class A    payload cayennelpp
+  Modbus    RTU/TCP    holding / input regs
+  NB-IoT    UDP/CoAP   uplink  confirmed
+  4–20 mA   ADC        escala  a unidad de ingeniería
+  HTTPS     REST       POST    /v1/readings
+yarq@datos:~$`,
+      flujo: `yarq@datos:~$ yarq flow status
+  ingest      edge · TLS
+  validate()  schema + rango + ts
+  queue       at-least-once
+  publish     POST /v1/readings
+  observe     lag, drop, latencia
+yarq@datos:~$`,
+    };
+    const DATOS_SSH_BANNER = `$ ssh yarq@datos
+Connecting to datos.yarq …
+ECDSA key fingerprint: SHA256:YARQ.DATA.PLANE
+Are you sure you want to continue connecting? yes
+# Authenticated. Welcome to YARQ.
+YARQ  ·  sources in, actions out
+`;
+    const DATOS_TAB_IDS = ["fuentes", "protocolos", "flujo"] as const;
+    const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const paintDatosTerm = (src: string, n: number) => {
+      if (!datosTyped) return;
+      const slice = src.slice(0, n);
+      const lines = slice.split("\n");
+      datosTyped.innerHTML = lines.map((line, i) => {
+        const br = i === lines.length - 1 ? "" : "\n";
+        const m = line.match(/^(yarq@datos:~\$)(\s*)(.*)$/);
+        if (m) return `<span class="term-cmd">${esc(m[1])}</span>${m[2]}<span class="term-out">${esc(m[3])}</span>${br}`;
+        if (line.startsWith("$")) return `<span class="term-cmd">${esc(line)}</span>${br}`;
+        if (line.startsWith("#")) return `<span class="term-comment">${esc(line)}</span>${br}`;
+        return `<span class="term-out">${esc(line)}</span>${br}`;
+      }).join("");
+      if (datosTerm) datosTerm.setAttribute("aria-label", src);
+    };
+    let datosTab = "fuentes";
+    let datosTypeN = 0;
+    let datosTyping = false;
+    let datosTypeRaf = 0;
+    let datosTypeLast = 0;
+    let datosUserTab = false;
+    let datosHoverPanel = false;
+    let datosRotateAt = -1;
+    const typedDone = new Set<string>();
+    let datosNeedBanner = true;
+    const scriptOf = () => (datosNeedBanner ? DATOS_SSH_BANNER : "") + (DATOS_TABS[datosTab] || DATOS_TABS.fuentes);
+    const stopDatosType = () => {
+      datosTyping = false;
+      if (datosTypeRaf) cancelAnimationFrame(datosTypeRaf);
+      datosTypeRaf = 0;
+    };
+    const markTab = () => {
+      datosHost?.querySelectorAll<HTMLButtonElement>("[data-datos-tab]").forEach((btn) => {
+        const on = btn.dataset.datosTab === datosTab;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-selected", on ? "true" : "false");
+      });
+    };
+    const snapDatosType = () => {
+      stopDatosType();
+      const src = scriptOf();
+      datosTypeN = src.length;
+      paintDatosTerm(src, datosTypeN);
+      datosNeedBanner = false;
+      typedDone.add(datosTab);
+      datosRotateAt = performance.now() + 6500;
+    };
+    const tickDatosType = () => {
+      if (!datosTyping) return;
+      const src = scriptOf();
+      const now = performance.now();
+      let dt = now - datosTypeLast;
+      datosTypeLast = now;
+      while (dt > 0 && datosTypeN < src.length) {
+        const ch = src[datosTypeN];
+        const cost = ch === "\n" ? 4 : ch === " " ? 8 : 16;
+        if (dt < cost) break;
+        dt -= cost;
+        datosTypeN += 1;
+      }
+      paintDatosTerm(src, datosTypeN);
+      if (datosTypeN < src.length) datosTypeRaf = requestAnimationFrame(tickDatosType);
+      else {
+        datosTyping = false;
+        datosNeedBanner = false;
+        typedDone.add(datosTab);
+        datosRotateAt = performance.now() + 6500;
+      }
+    };
+    const startDatosType = (force = false) => {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const seen = Boolean((window as unknown as { __ygDatosEnterSeen?: boolean }).__ygDatosEnterSeen);
+      const src = scriptOf();
+      if (!force && datosTypeN === 0 && (reduce || seen || typedDone.has(datosTab))) {
+        snapDatosType();
+        return;
+      }
+      if (datosTyping) return;
+      if (datosTypeN >= src.length) {
+        typedDone.add(datosTab);
+        if (datosRotateAt < 0) datosRotateAt = performance.now() + 6500;
+        return;
+      }
+      datosTyping = true;
+      datosTypeLast = performance.now();
+      datosTypeRaf = requestAnimationFrame(tickDatosType);
+    };
+    const resetDatosType = () => {
+      stopDatosType();
+      datosTypeN = 0;
+      datosTab = "fuentes";
+      datosUserTab = false;
+      datosRotateAt = -1;
+      datosNeedBanner = true;
+      typedDone.clear();
+      markTab();
+      paintDatosTerm("", 0);
+    };
+    const switchDatosTab = (id: string, fromUser: boolean) => {
+      if (!DATOS_TABS[id] || id === datosTab) return;
+      stopDatosType();
+      datosTab = id;
+      if (fromUser) datosUserTab = true;
+      markTab();
+      datosTypeN = 0;
+      paintDatosTerm(scriptOf(), 0);
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const seen = Boolean((window as unknown as { __ygDatosEnterSeen?: boolean }).__ygDatosEnterSeen);
+      if (reduce || seen || typedDone.has(id)) snapDatosType();
+      else startDatosType(true);
+    };
+    const tickDatosRotate = () => {
+      if (!datosHero?.classList.contains("is-datos-copy-in")) return;
+      if (toggle?.getAttribute("aria-expanded") !== "true") {
+        requestAnimationFrame(tickDatosRotate);
+        return;
+      }
+      if (datosUserTab || datosHoverPanel || datosTyping) {
+        requestAnimationFrame(tickDatosRotate);
+        return;
+      }
+      if (datosRotateAt < 0 || performance.now() < datosRotateAt) {
+        requestAnimationFrame(tickDatosRotate);
+        return;
+      }
+      const i = DATOS_TAB_IDS.indexOf(datosTab as (typeof DATOS_TAB_IDS)[number]);
+      const next = DATOS_TAB_IDS[(i + 1) % DATOS_TAB_IDS.length];
+      switchDatosTab(next, false);
+      requestAnimationFrame(tickDatosRotate);
+    };
+    const panel = datosHost?.querySelector<HTMLElement>("[data-datos-panel]");
+    const toggle = datosHost?.querySelector<HTMLButtonElement>("[data-datos-toggle]");
+    const consoleEl = datosHost?.querySelector<HTMLElement>("[id='hero-datos-console']");
+    const setDatosOpen = (open: boolean) => {
+      if (!panel || !toggle || !consoleEl) return;
+      panel.classList.toggle("is-collapsed", !open);
+      panel.classList.toggle("is-open", open);
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      consoleEl.hidden = !open;
+      if (open) {
+        datosNeedBanner = true;
+        datosTypeN = 0;
+        typedDone.delete(datosTab);
+        paintDatosTerm(scriptOf(), 0);
+        startDatosType(true);
+      } else {
+        stopDatosType();
+        datosNeedBanner = true;
+        datosTypeN = 0;
+        paintDatosTerm("", 0);
+        datosHoverPanel = false;
+      }
+    };
+    const isDatosOpen = () => toggle?.getAttribute("aria-expanded") === "true";
+
+    const DATOS_H = "Los datos alimentan las decisiones de toda la arquitectura";
+    const DATOS_L = "Cada registro, de cualquier fuente, se integra, se normaliza y se observa. El impacto es global: en la operación y en toda la arquitectura.";
+    const hTyped = document.querySelector<HTMLElement>("[data-datos-h-typed]");
+    const lTyped = document.querySelector<HTMLElement>("[data-datos-l-typed]");
+    const hCur = document.querySelector<HTMLElement>("[data-datos-h-cursor]");
+    const lCur = document.querySelector<HTMLElement>("[data-datos-l-cursor]");
+    let copyTypeN = 0;
+    let copyTyping = false;
+    let copyRaf = 0;
+    let copyLast = 0;
+    let copyCarry = 0;
+    const copyTotal = DATOS_H.length + 1 + DATOS_L.length;
+    const paintCopy = (n: number) => {
+      const hn = Math.min(DATOS_H.length, n);
+      const ln = Math.max(0, n - DATOS_H.length - 1);
+      if (hTyped) hTyped.textContent = DATOS_H.slice(0, hn);
+      if (lTyped) lTyped.textContent = DATOS_L.slice(0, Math.min(DATOS_L.length, ln));
+      const inH = n < DATOS_H.length;
+      const inL = n > DATOS_H.length && n < copyTotal;
+      const done = n >= copyTotal;
+      hCur?.classList.toggle("is-on", inH);
+      lCur?.classList.toggle("is-on", inL || done);
+      hCur?.classList.toggle("is-idle", false);
+      lCur?.classList.toggle("is-idle", done);
+    };
+    const snapCopy = () => {
+      copyTyping = false;
+      if (copyRaf) cancelAnimationFrame(copyRaf);
+      copyRaf = 0;
+      copyTypeN = copyTotal;
+      paintCopy(copyTypeN);
+      (window as unknown as { __ygDatosCopyDone?: boolean }).__ygDatosCopyDone = true;
+    };
+    const copyCost = (ch: string, atPunct: boolean) => {
+      if (ch === "\n") return 90 + Math.random() * 40;
+      if (".,;:—-".includes(ch)) return 140 + Math.random() * 80;
+      if (ch === " ") return 28 + Math.random() * 22;
+      return 26 + Math.random() * 28 + (atPunct ? 40 : 0);
+    };
+    const tickCopy = () => {
+      if (!copyTyping) return;
+      const now = performance.now();
+      copyCarry += now - copyLast;
+      copyLast = now;
+      while (copyTypeN < copyTotal && copyCarry > 0) {
+        const inGap = copyTypeN === DATOS_H.length;
+        const ch = inGap ? " " : (copyTypeN < DATOS_H.length ? DATOS_H[copyTypeN] : DATOS_L[copyTypeN - DATOS_H.length - 1]);
+        const cost = inGap ? 220 : copyCost(ch, false);
+        if (copyCarry < cost) break;
+        copyCarry -= cost;
+        copyTypeN += 1;
+        paintCopy(copyTypeN);
+      }
+      if (copyTypeN < copyTotal) copyRaf = requestAnimationFrame(tickCopy);
+      else {
+        copyTyping = false;
+        (window as unknown as { __ygDatosCopyDone?: boolean }).__ygDatosCopyDone = true;
+      }
+    };
+    const startCopyType = () => {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const seen = Boolean((window as unknown as { __ygDatosEnterSeen?: boolean }).__ygDatosEnterSeen);
+      if (reduce || seen) {
+        snapCopy();
+        return;
+      }
+      if (copyTyping || copyTypeN >= copyTotal) return;
+      copyTyping = true;
+      copyLast = performance.now();
+      copyRaf = requestAnimationFrame(tickCopy);
+    };
+    const resetCopyType = () => {
+      copyTyping = false;
+      if (copyRaf) cancelAnimationFrame(copyRaf);
+      copyRaf = 0;
+      copyTypeN = 0;
+      copyCarry = 0;
+      paintCopy(0);
+      (window as unknown as { __ygDatosCopyDone?: boolean }).__ygDatosCopyDone = false;
+    };
+
+    if (datosHost && datosTyped && datosHero) {
+      const sync = () => {
+        if (!datosHero.classList.contains("is-engineer-mode") || datosHost.hidden) {
+          resetDatosType();
+          resetCopyType();
+          setDatosOpen(false);
+          return;
+        }
+        if (datosHero.classList.contains("is-datos-copy-in")) startCopyType();
+        // El panel nace y permanece colapsado hasta un clic o teclado.
+      };
+      const mo = new MutationObserver(sync);
+      mo.observe(datosHero, { attributes: true, attributeFilter: ["class"] });
+      datosHost.querySelectorAll<HTMLButtonElement>("[data-datos-tab]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const id = btn.dataset.datosTab;
+          if (id) switchDatosTab(id, true);
+        });
+      });
+      toggle?.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setDatosOpen(!isDatosOpen());
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape" || !datosHero.classList.contains("is-engineer-mode")) return;
+        const closedTags = Boolean((window as unknown as { __ygDatosCloseTagModals?: () => boolean }).__ygDatosCloseTagModals?.());
+        if (closedTags) {
+          e.preventDefault();
+          return;
+        }
+        if (isDatosOpen()) {
+          e.preventDefault();
+          setDatosOpen(false);
+          toggle?.focus();
+        }
+      });
+      panel?.addEventListener("pointerenter", () => { if (isDatosOpen()) datosHoverPanel = true; });
+      panel?.addEventListener("pointerleave", () => { datosHoverPanel = false; });
+      const sizer = datosHost.querySelector("[data-datos-sizer]");
+      if (sizer) sizer.textContent = DATOS_SSH_BANNER + (DATOS_TABS.fuentes || "");
+      setDatosOpen(false);
+      sync();
+      if (datosHero.classList.contains("is-engineer-mode")) {
+        requestAnimationFrame(tickDatosRotate);
+      }
+    }
+  </script>
+
+
+  <script>
+    import { MODE_META, MODE_SLUG, modeFromSlug, type HeroModeId } from "../lib/modes";
+    const hud = document.querySelector<HTMLElement>("[data-hero-hud]");
+    const bootDatos = document.querySelector<HTMLElement>(".hero--sea")?.dataset.initialMode === "engineer";
+    const bootDatosCopy = document.querySelector<HTMLElement>("[data-datos-copy]");
+    if (bootDatosCopy) {
+      bootDatosCopy.hidden = !bootDatos;
+      bootDatosCopy.setAttribute("aria-hidden", bootDatos ? "false" : "true");
+    }
+    if (bootDatos) {
+      document.querySelectorAll<HTMLElement>(".hero--sea .hero-copy-base .hero-headline, .hero--sea .hero-copy-base .lede, .hero--sea [data-hero-dark-lens]").forEach((el) => {
+        el.setAttribute("aria-hidden", "true");
+      });
+    }
+    if (hud) {
+      const btns = hud.querySelectorAll<HTMLButtonElement>("[data-mode-btn]");
+      let activeMode: "clean" | "color" | "engineer" =
+        (document.querySelector<HTMLElement>(".hero--sea")?.dataset.initialMode as "clean" | "color" | "engineer" | undefined) || "clean";
+
+      btns.forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const m = btn.dataset.modeBtn;
+          if (m === "clean" || m === "color" || m === "engineer") {
+            window.dispatchEvent(new CustomEvent("yarq:set-mode", { detail: { mode: m } }));
+          }
+        });
+      });
+
+      // ── Rutas por modo: /void/, /sustentabilidad/ y /datos/ (la raíz sigue en VOID) ──
+      const baseUrl = import.meta.env.BASE_URL.endsWith("/") ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + "/";
+      const pathOf = (m: HeroModeId) => `${baseUrl}${MODE_SLUG[m]}/`;
+      const modeFromPath = (): HeroModeId => {
+        const rel = location.pathname.startsWith(baseUrl) ? location.pathname.slice(baseUrl.length) : location.pathname.replace(/^\//, "");
+        return modeFromSlug(rel.split("/")[0] || "") ?? "clean";
+      };
+      const setMeta = (sel: string, attr: string, val: string) => document.head.querySelector(sel)?.setAttribute(attr, val);
+      const applyMeta = (m: HeroModeId) => {
+        const meta = MODE_META[m];
+        document.title = meta.title;
+        setMeta('meta[name="description"]', "content", meta.description);
+        setMeta('meta[property="og:title"]', "content", meta.title);
+        setMeta('meta[property="og:description"]', "content", meta.description);
+        setMeta('meta[name="twitter:title"]', "content", meta.title);
+        setMeta('meta[name="twitter:description"]', "content", meta.description);
+        const canon = document.head.querySelector('link[rel="canonical"]')?.getAttribute("href") || "";
+        // og:url y canonical conservan el origen publicado (Astro.site); solo cambia la ruta
+        const origin = canon ? new URL(canon).origin : location.origin;
+        const abs = new URL(pathOf(m), origin).href;
+        setMeta('meta[property="og:url"]', "content", abs);
+        document.head.querySelector('link[rel="canonical"]')?.setAttribute("href", abs);
+      };
+      let routeFromPop = false;
+      window.addEventListener("popstate", () => {
+        const m = modeFromPath();
+        if (m === activeMode) return;
+        routeFromPop = true;
+        window.dispatchEvent(new CustomEvent("yarq:set-mode", { detail: { mode: m } }));
+      });
+      // El HTML de cada ruta ya trae el modo; DataSea y el logo arrancan desde data-initial-mode (sin flash de VOID).
+
+      window.addEventListener("yarq:reality", (e: Event) => {
+        const ce = e as CustomEvent<{ mode?: "clean" | "color" | "engineer"; full?: boolean; engineer?: boolean }>;
+        activeMode = ce.detail?.mode || (ce.detail?.engineer ? "engineer" : ce.detail?.full ? "color" : "clean");
+        btns.forEach((b) => {
+          const on = b.dataset.modeBtn === activeMode;
+          b.classList.toggle("is-active", on);
+          b.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+        // URL por modo sin recargar (adelante/atrás se manejan con popstate)
+        const target = pathOf(activeMode);
+        if (routeFromPop) routeFromPop = false;
+        else if (location.pathname !== target) window.history.pushState({ mode: activeMode }, "", target + location.search);
+        applyMeta(activeMode);
+        const datosCopy = document.querySelector<HTMLElement>("[data-datos-copy]");
+        const baseHeads = document.querySelectorAll<HTMLElement>(".hero--sea .hero-copy-base .hero-headline, .hero--sea .hero-copy-base .lede, .hero--sea [data-hero-dark-lens]");
+        const isDatos = activeMode === "engineer";
+        if (datosCopy) {
+          datosCopy.hidden = !isDatos;
+          datosCopy.setAttribute("aria-hidden", isDatos ? "false" : "true");
+        }
+        baseHeads.forEach((el) => el.setAttribute("aria-hidden", isDatos ? "true" : "false"));
+        if (!isDatos) document.querySelector(".hero--sea")?.classList.remove("is-datos-copy-in");
+      });
+
+      // ── En Interfaz los textos mutan: el concepto es automatización ──
+      const stack = document.querySelector<HTMLElement>(".hero--sea .hero-copy-stack");
+      const headEl = document.querySelector<HTMLElement>(".hero--sea .hero-copy-base .hero-headline");
+      const ledeEl = document.querySelector<HTMLElement>(".hero--sea .hero-copy-base .lede");
+      const headLens = document.querySelector<HTMLElement>(".hero--sea [data-hero-dark-lens] .hero-headline");
+      const ledeLens = document.querySelector<HTMLElement>(".hero--sea [data-hero-dark-lens] .lede");
+      const homeTpl = document.querySelector<HTMLTemplateElement>("template[data-home-copy]");
+      const copyHome = {
+        h: homeTpl?.content.querySelector("h1")?.innerHTML ?? headEl?.innerHTML ?? "",
+        l: homeTpl?.content.querySelector("p")?.innerHTML ?? ledeEl?.innerHTML ?? "",
+      };
+      // Sustentabilidad: un solo párrafo informativo abajo, sobre el mar (sostenibilidad, impacto y transparencia)
+      const mutLines: { h: string; l: string }[] = [
+        {
+          h: "Mejorar es demostrable",
+          l: "Todo sistema que mejora parte de una línea base: cuánta energía se usa, cuánta agua se extrae, qué aire se respira, qué sale del mar. Con esa referencia, cada mejora se demuestra y no se declara; con datos abiertos, esa demostración deja de ser privilegio de pocos y pasa a comunidades, organizaciones y personas de todo el país.",
+        },
+      ];
+      let mutIdx = 0;
+      let mutTimer = 0;
+
+      const setCopy = (h: string, l: string) => {
+        if (headEl) headEl.innerHTML = h;
+        if (ledeEl) ledeEl.innerHTML = l;
+        if (headLens) headLens.innerHTML = h;
+        if (ledeLens) ledeLens.innerHTML = l;
+      };
+      const swapCopy = (h: string, l: string) => {
+        if (!stack) return setCopy(h, l);
+        stack.classList.add("is-copy-mutating");
+        window.setTimeout(() => {
+          setCopy(h, l);
+          stack.classList.remove("is-copy-mutating");
+        }, 300);
+      };
+      // ── Texto de abajo (Sustentabilidad): emerge del agua como parte del ecosistema (letras escalonadas, reflejo invertido, línea de flotación) ──
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const evoSeen = () => Boolean((window as unknown as { __ygSustEvoSeen?: boolean }).__ygSustEvoSeen);
+      let waterRaf = 0;
+      let waterSettled = false;
+      const reflectEl = document.querySelector<HTMLElement>("[data-water-reflect]");
+      const linePath = document.querySelector<SVGPathElement>("[data-water-line-path]");
+      const waterEls = () => [headEl, ledeEl].filter((e): e is HTMLElement => !!e);
+      const unwrapChars = (el: HTMLElement | null) => {
+        if (!el || !el.querySelector(".water-ch")) return;
+        const t = el.textContent ?? "";
+        el.textContent = t;
+      };
+      const wrapUnits = (el: HTMLElement, byWord: boolean) => {
+        const raw = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+        el.textContent = "";
+        let i = 0;
+        if (byWord) {
+          raw.split(" ").forEach((w, k, a) => {
+            const sp = document.createElement("span");
+            sp.className = "water-ch";
+            sp.textContent = w;
+            sp.style.display = "inline-block";
+            sp.dataset.i = String(i++);
+            el.appendChild(sp);
+            if (k < a.length - 1) el.appendChild(document.createTextNode(" "));
+          });
+        } else {
+          for (const ch of raw) {
+            const sp = document.createElement("span");
+            sp.className = "water-ch";
+            sp.style.display = "inline-block";
+            if (ch === " ") {
+              sp.innerHTML = "&nbsp;";
+              sp.style.width = "0.32em";
+            } else sp.textContent = ch;
+            sp.dataset.i = String(i++);
+            el.appendChild(sp);
+          }
+        }
+        return i;
+      };
+      const wavePath = (amp: number, phase: number, width: number) => {
+        const n = 16;
+        let d = `M 0 10`;
+        for (let i = 1; i <= n; i++) {
+          const x = (i / n) * 100;
+          const y = 10 + Math.sin((i / n) * Math.PI * 4 + phase) * amp;
+          d += ` L ${x.toFixed(2)} ${y.toFixed(2)}`;
+        }
+        return d;
+      };
+      const fillReflect = () => {
+        if (!reflectEl || !headEl || !ledeEl) return;
+        reflectEl.innerHTML = `<div class="water-reflect__h">${headEl.innerHTML}</div><div class="water-reflect__l">${ledeEl.innerHTML}</div>`;
+      };
+      const waterClearInline = () => {
+        waterEls().forEach((el) => {
+          el.style.removeProperty("opacity");
+          el.style.removeProperty("transform");
+          el.style.removeProperty("filter");
+          el.style.removeProperty("transition");
+          el.querySelectorAll<HTMLElement>(".water-ch").forEach((ch) => {
+            ch.style.removeProperty("transform");
+            ch.style.removeProperty("opacity");
+          });
+        });
+      };
+      const cancelWaterText = () => {
+        if (waterRaf) {
+          cancelAnimationFrame(waterRaf);
+          waterRaf = 0;
+        }
+        waterSettled = false;
+        const heroSea = document.querySelector(".hero--sea");
+        heroSea?.classList.remove("is-water-ink");
+        delete (window as unknown as { __ygWater?: unknown }).__ygWater;
+        waterClearInline();
+        if (reflectEl) {
+          reflectEl.style.removeProperty("opacity");
+          reflectEl.innerHTML = "";
+        }
+        if (linePath) linePath.setAttribute("d", "");
+        unwrapChars(headEl);
+        unwrapChars(ledeEl);
+      };
+      const startWaterText = (h: string, l: string, fromVoid = false, forceFull = false) => {
+        cancelWaterText();
+        const seen = !forceFull && evoSeen();
+        const keepWater = () => {
+          if (!waterSettled || !reflectEl) return;
+          const t = performance.now();
+          reflectEl.style.transform = `scaleY(-1) translateY(${(Math.sin(t / 620) * 0.8).toFixed(2)}px)`;
+          reflectEl.querySelectorAll<HTMLElement>(".water-ch").forEach((ch, i) => {
+            ch.style.transform = `translateY(${(Math.sin(t / 480 + i * 0.35) * 0.7).toFixed(2)}px)`;
+          });
+          if (linePath) linePath.setAttribute("d", wavePath(0.8, t / 520, 100));
+          waterRaf = requestAnimationFrame(keepWater);
+        };
+        // Reentrada: el texto ya está armado. Sin subida del agua ni delay que se lea como remonte.
+        if (seen) {
+          setCopy(h, l);
+          const heroSea = document.querySelector(".hero--sea");
+          heroSea?.classList.add("is-water-ink", "is-text-in");
+          if (headEl && !headEl.querySelector(".water-ch")) wrapUnits(headEl, false);
+          if (ledeEl && !ledeEl.querySelector(".water-ch")) wrapUnits(ledeEl, true);
+          fillReflect();
+          waterEls().forEach((el) => {
+            el.style.removeProperty("opacity");
+            el.style.removeProperty("transform");
+            el.style.removeProperty("filter");
+            el.style.removeProperty("transition");
+          });
+          if (reflectEl) {
+            reflectEl.style.opacity = "0.18";
+            reflectEl.style.transform = "scaleY(-1)";
+          }
+          if (linePath) {
+            linePath.setAttribute("d", wavePath(0.8, 0, 100));
+            linePath.setAttribute("stroke-opacity", "0.28");
+          }
+          waterSettled = true;
+          waterRaf = requestAnimationFrame(keepWater);
+          return;
+        }
+        const delay = 4200;
+        const anim = 1500;
+        const t0 = performance.now();
+        const heroSea = document.querySelector(".hero--sea");
+        heroSea?.classList.add("is-water-ink", "is-text-in");
+        (window as unknown as { __ygWater?: { t0: number; delay: number; anim: number } }).__ygWater = { t0, delay, anim };
+        let ready = !fromVoid;
+        if (!fromVoid) {
+          if (headEl && headEl.textContent?.trim() !== h) setCopy(h, l);
+          waterEls().forEach((el) => {
+            el.style.transition = "none";
+            el.style.opacity = "0";
+          });
+          document.querySelector(".hero--sea")?.classList.add("is-text-in");
+        }
+        const easeOut = (u: number) => 1 - Math.pow(1 - u, 3);
+        const loop = () => {
+          const e = performance.now() - t0;
+          if (!ready && e >= 160) {
+            ready = true;
+            setCopy(h, l);
+            waterEls().forEach((el) => {
+              el.style.transition = "none";
+              el.style.opacity = "0";
+            });
+            document.querySelector(".hero--sea")?.classList.add("is-text-in");
+          }
+          if (ready && !headEl?.querySelector(".water-ch") && e >= (fromVoid ? 160 : 0)) {
+            if (headEl) wrapUnits(headEl, false);
+            if (ledeEl) wrapUnits(ledeEl, true);
+            fillReflect();
+            if (reflectEl) reflectEl.style.opacity = "0";
+          }
+          if (ready && e >= delay) {
+            const te = e - delay;
+            const headChars = headEl ? [...headEl.querySelectorAll<HTMLElement>(".water-ch")] : [];
+            const ledeChars = ledeEl ? [...ledeEl.querySelectorAll<HTMLElement>(".water-ch")] : [];
+            const nH = Math.max(1, headChars.length);
+            const nL = Math.max(1, ledeChars.length);
+            let vis = 0;
+            const rise = (ch: HTMLElement, i: number, n: number, lag: number) => {
+              const u = Math.max(0, Math.min(1, (te - i * lag) / (anim * 0.72)));
+              const k = easeOut(u);
+              const wave = (1 - k) * Math.sin(te / 140 + i * 0.35) * 5;
+              ch.style.opacity = k > 0.02 ? "1" : "0";
+              ch.style.transform = `translateY(${((1 - k) * 26 + wave).toFixed(2)}px)`;
+              vis = Math.max(vis, k);
+            };
+            headChars.forEach((ch, i) => rise(ch, i, nH, 18));
+            ledeChars.forEach((ch, i) => rise(ch, i, nL, 28));
+            if (headEl) headEl.style.opacity = "1";
+            if (ledeEl) ledeEl.style.opacity = "1";
+            // Reflejo invertido: nace con el texto, ondula y queda tenue
+            if (reflectEl) {
+              const rk = easeOut(Math.max(0, Math.min(1, (te - 180) / anim)));
+              const wob = Math.sin(e / 260) * (3.5 * (1 - rk * 0.7) + 0.7);
+              reflectEl.style.opacity = (0.13 + 0.16 * rk * (1 - rk) + 0.16 * rk).toFixed(3);
+              reflectEl.style.transform = `scaleY(-1) translateY(${wob.toFixed(2)}px)`;
+              reflectEl.querySelectorAll<HTMLElement>(".water-ch").forEach((ch, i) => {
+                const bob = Math.sin(e / 180 + i * 0.4) * (3.2 * (1 - rk) + 0.6);
+                ch.style.transform = `translateY(${bob.toFixed(2)}px)`;
+              });
+            }
+            // Ondas en la línea de flotación al salir; luego un trazo tenue
+            if (linePath) {
+              const lk = easeOut(Math.max(0, Math.min(1, te / anim)));
+              const amp = 5.2 * (1 - lk) + 0.8;
+              linePath.setAttribute("d", wavePath(amp, e / 160, 100));
+              linePath.setAttribute("stroke-opacity", (0.25 + 0.45 * (1 - lk) + 0.2).toFixed(3));
+            }
+          }
+          if (e < delay + anim + 800) {
+            waterRaf = requestAnimationFrame(loop);
+          } else {
+            waterRaf = 0;
+            waterSettled = true;
+            waterEls().forEach((el) => {
+              el.style.removeProperty("opacity");
+              el.style.removeProperty("transform");
+              el.style.removeProperty("filter");
+              el.querySelectorAll<HTMLElement>(".water-ch").forEach((ch) => {
+                ch.style.removeProperty("transform");
+                ch.style.removeProperty("opacity");
+              });
+            });
+            if (reflectEl) {
+              reflectEl.style.opacity = "0.18";
+              reflectEl.style.transform = "scaleY(-1)";
+            }
+            if (linePath) {
+              linePath.setAttribute("d", wavePath(0.8, 0, 100));
+              linePath.setAttribute("stroke-opacity", "0.28");
+            }
+            // El reflejo sigue ondulando muy suave, como el agua
+            const keep = () => {
+              if (!waterSettled || !reflectEl) return;
+              const t = performance.now();
+              reflectEl.style.transform = `scaleY(-1) translateY(${(Math.sin(t / 620) * 0.8).toFixed(2)}px)`;
+              reflectEl.querySelectorAll<HTMLElement>(".water-ch").forEach((ch, i) => {
+                ch.style.transform = `translateY(${(Math.sin(t / 480 + i * 0.35) * 0.7).toFixed(2)}px)`;
+              });
+              if (linePath) linePath.setAttribute("d", wavePath(0.8, t / 520, 100));
+              waterRaf = requestAnimationFrame(keep);
+            };
+            waterRaf = requestAnimationFrame(keep);
+          }
+        };
+        waterRaf = requestAnimationFrame(loop);
+      };
+      const stopMut = () => {
+        if (mutTimer) {
+          window.clearInterval(mutTimer);
+          mutTimer = 0;
+        }
+        swapCopy(copyHome.h, copyHome.l);
+      };
+      window.addEventListener("yarq:reality", (e: Event) => {
+        const ce = e as CustomEvent<{ mode?: string }>;
+        const m = ce.detail?.mode;
+        if (m === "color") {
+          if (mutTimer) window.clearInterval(mutTimer);
+          mutIdx = 0;
+          if (reduceMotion) {
+            setCopy(mutLines[0].h, mutLines[0].l);
+            document.querySelector(".hero--sea")?.classList.add("is-text-in");
+          } else startWaterText(mutLines[0].h, mutLines[0].l, true);
+        } else {
+          cancelWaterText();
+          stopMut();
+        }
+      });
+
+      // Carga directa en Sustentabilidad: el texto ya está en el HTML; solo emerge del agua (sin pasar por VOID)
+      if ((document.querySelector<HTMLElement>(".hero--sea")?.dataset.initialMode) === "color") {
+        if (reduceMotion) document.querySelector(".hero--sea")?.classList.add("is-text-in");
+        else startWaterText(mutLines[0].h, mutLines[0].l, false, false);
+      }
+
+      // ── Análisis en vivo (Q Data al clic) + Detalle Glasslight (Interfaz al clic) + Menú Dron (clic derecho) ──
+      const heroRoot = document.querySelector<HTMLElement>(".hero--sea") || document.body;
+      const analysisPanel = heroRoot.querySelector<HTMLElement>("[data-analysis-panel]");
+      const analysisHint = hud.querySelector<HTMLElement>("[data-analysis-hint]");
+      const anClose = heroRoot.querySelector<HTMLButtonElement>("[data-an-close]");
+      const anClock = heroRoot.querySelector<HTMLElement>("[data-an-clock]");
+      const anHost = heroRoot.querySelector<HTMLElement>("[data-an-host]");
+      const anTerm = heroRoot.querySelector<HTMLElement>("[data-an-term]");
+
+      // Tarjeta glasslight expandida en el lugar de la etiqueta (modo Interfaz)
+      const ifaceDetail = heroRoot.querySelector<HTMLElement>("[data-iface-detail]");
+      const ifClose = heroRoot.querySelector<HTMLButtonElement>("[data-if-close]");
+      const ifTitle = heroRoot.querySelector<HTMLElement>("[data-if-title]");
+      const ifSpeed = heroRoot.querySelector<HTMLElement>("[data-if-speed]");
+      const ifValue = heroRoot.querySelector<HTMLElement>("[data-if-value]");
+      const ifUnit = heroRoot.querySelector<HTMLElement>("[data-if-unit]");
+      const ifAction = heroRoot.querySelector<HTMLElement>("[data-if-action]");
+      const ifUsers = heroRoot.querySelector<HTMLElement>("[data-if-users]");
+      const ifBar = heroRoot.querySelector<HTMLElement>("[data-if-bar]");
+
+      type Reading = {
+        label: string;
+        unit: string;
+        dec: number;
+        col: string;
+        base: number;
+        amp: number;
+        action: string;
+        speed: string;
+        users: number;
+        value: number;
+        x?: number;
+        y?: number;
+      };
+      const WINDOW = 40; // 40 muestras × 250 ms = 10 s
+      const history: number[][] = [];
+      let readings: Reading[] = [];
+      let selected = -1;
+      let anchorPos = { x: 0, y: 0 };
+
+      // Posiciona la tarjeta expandida directamente sobre la etiqueta clickeada, sin salirse del hero
+      const positionPopover = (el: HTMLElement | null, x: number, y: number, replay = false) => {
+        if (!el) return;
+        const rect = heroRoot.getBoundingClientRect();
+        const pw = el.offsetWidth || 320;
+        const ph = el.offsetHeight || 190;
+        const pad = 16;
+        const left = Math.max(pad, Math.min(rect.width - pw - pad, x - pw * 0.5));
+        // Preferir expandir centrada-arriba de la etiqueta; si no cabe arriba, expandir hacia abajo
+        let top = y - ph * 0.62;
+        if (top < pad + 18) top = Math.min(rect.height - ph - 120, y + 14);
+        top = Math.max(pad, Math.min(rect.height - ph - 120, top));
+        el.style.left = `${Math.round(left)}px`;
+        el.style.top = `${Math.round(top)}px`;
+        const ox = Math.max(12, Math.min(pw - 12, x - left));
+        const oy = Math.max(12, Math.min(ph - 12, y - top));
+        el.style.transformOrigin = `${Math.round(ox)}px ${Math.round(oy)}px`;
+        if (replay) {
+          el.classList.remove("is-expanding");
+          void el.offsetWidth;
+          el.classList.add("is-expanding");
+        }
+      };
+
+      const fmt = (v: number, dec: number) => v.toFixed(dec);
+
+      const TAG_PROTO: Record<string, { proto: string; src: string }> = {
+        "CO₂": { proto: "LoRaWAN", src: "sensor · borde" },
+        PLANTA: { proto: "Modbus RTU", src: "campo · proceso" },
+        VIENTO: { proto: "LoRaWAN", src: "sensor · borde" },
+        pH: { proto: "4–20 mA", src: "sensor · borde" },
+        RIEGO: { proto: "4–20 mA", src: "campo · proceso" },
+        "TRÁFICO": { proto: "MQTT", src: "red · borde" },
+        "ENERGÍA": { proto: "Modbus TCP", src: "campo · proceso" },
+        MEDIDOR: { proto: "NB-IoT", src: "campo · proceso" },
+        TEMP: { proto: "LoRaWAN", src: "sensor · borde" },
+        CAUDAL: { proto: "Modbus RTU", src: "campo · proceso" },
+        HUMEDAD: { proto: "LoRaWAN", src: "sensor · borde" },
+        RUIDO: { proto: "LoRaWAN", src: "sensor · borde" },
+        AQI: { proto: "LoRaWAN", src: "sensor · borde" },
+        "5G": { proto: "HTTPS", src: "red · borde" },
+        ACCESOS: { proto: "MQTT", src: "red · borde" },
+        BOMBA: { proto: "Modbus RTU", src: "campo · proceso" },
+        NIVEL: { proto: "4–20 mA", src: "campo · proceso" },
+        SOLAR: { proto: "Modbus TCP", src: "campo · proceso" },
+        "BOYA-01": { proto: "LoRaWAN", src: "mar · boya" },
+        "BOYA-02": { proto: "LoRaWAN", src: "mar · boya" },
+        "SONDA-H2O": { proto: "4–20 mA", src: "mar · sonda" },
+        JUREL: { proto: "LoRaWAN", src: "mar" },
+        SARDINA: { proto: "LoRaWAN", src: "mar" },
+        HUIRO: { proto: "LoRaWAN", src: "mar" },
+        LOCO: { proto: "LoRaWAN", src: "mar" },
+        CHORITO: { proto: "LoRaWAN", src: "mar" },
+        "JAULA-01": { proto: "MQTT", src: "mar · jaula" },
+        "PESCA-01": { proto: "MQTT", src: "mar · faena" },
+        RX: { proto: "HTTPS", src: "red" },
+        TX: { proto: "HTTPS", src: "red" },
+        PKT: { proto: "MQTT", src: "red" },
+        "CARGA RED": { proto: "SNMP", src: "red" },
+        RTT: { proto: "ICMP", src: "red" },
+        "SAT-LINK": { proto: "SATCOM", src: "enlace · sat" },
+        ANCHO: { proto: "SNMP", src: "red" },
+        COLAS: { proto: "MQTT", src: "red" },
+        "USO BW": { proto: "SNMP", src: "red" },
+        "CACHE HIT": { proto: "HTTPS", src: "red" },
+        LUNA: { proto: "efemérides", src: "cielo" },
+        SOL: { proto: "efemérides", src: "cielo" },
+        "FL-380": { proto: "ADS-B", src: "enlace · aire" },
+        "FL-420": { proto: "ADS-B", src: "enlace · aire" },
+        "FL-300": { proto: "ADS-B", src: "enlace · aire" },
+        "SAT-02": { proto: "SATCOM", src: "enlace · sat" },
+        "SAT-07": { proto: "SATCOM", src: "enlace · sat" },
+        "ORB-04": { proto: "SATCOM", src: "enlace · sat" },
+      };
+      const tagMeta = (label: string) => {
+        if (TAG_PROTO[label]) return TAG_PROTO[label];
+        const u = label.toUpperCase();
+        if (/^(BOYA|SONDA|JAULA|PESCA|JUREL|SARDINA|HUIRO|LOCO|CHORITO|RUTA|LLUVIA)/.test(u))
+          return { proto: "LoRaWAN", src: "mar" };
+        if (/^(SAT|ORB)/.test(u)) return { proto: "SATCOM", src: "enlace · sat" };
+        if (/^FL-/.test(u)) return { proto: "ADS-B", src: "enlace · aire" };
+        if (/^(RX|TX|PKT|RTT|ANCHO|COLAS|CACHE|USO|CARGA)/.test(u)) return { proto: "MQTT", src: "red" };
+        return { proto: "MQTT", src: "fuente" };
+      };
+      const nodeSlug = (label: string) =>
+        label
+          .toLowerCase()
+          .replace(/₂/g, "2")
+          .replace(/²/g, "2")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/\s+/g, "-")
+          .replace(/[^a-z0-9._-]/g, "") || "node";
+      const clockCl = () => {
+        const d = new Date();
+        const utc = d.getTime() + d.getTimezoneOffset() * 60000;
+        const cl = new Date(utc - 3 * 3600000);
+        const p = (n: number) => String(n).padStart(2, "0");
+        return `${p(cl.getHours())}:${p(cl.getMinutes())}:${p(cl.getSeconds())}`;
+      };
+      const tagStatusOf = (r: Reading) => {
+        const dev = Math.abs(r.value - r.base) / Math.max(1e-6, r.amp);
+        if (dev > 1.18) return "ALERT" as const;
+        if (dev > 0.96) return "WARN" as const;
+        return "OK" as const;
+      };
+
+      type TagSlot = {
+        el: HTMLElement;
+        idx: number;
+        user: boolean;
+        closeAt: number;
+        leaving: boolean;
+        leaveTimer: number;
+      };
+      const tagProto = analysisPanel;
+      const tagSlots: TagSlot[] = [];
+      if (tagProto) {
+        tagSlots.push({ el: tagProto, idx: -1, user: false, closeAt: -1, leaving: false, leaveTimer: 0 });
+        const host = tagProto.parentElement;
+        for (let i = 0; i < 2; i++) {
+          const c = tagProto.cloneNode(true) as HTMLElement;
+          c.removeAttribute("id");
+          c.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+          c.hidden = true;
+          c.classList.remove("is-open", "is-in", "is-leaving", "is-warn", "is-alert");
+          host?.appendChild(c);
+          tagSlots.push({ el: c, idx: -1, user: false, closeAt: -1, leaving: false, leaveTimer: 0 });
+        }
+      }
+
+      const tagReduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const tagCoarse = window.matchMedia("(pointer: coarse)").matches;
+      let tagLastInput = performance.now();
+      let tagNextAt = 0;
+      let tagRaf = 0;
+      let tagLeaveAll = 0;
+
+      const markTagInput = () => {
+        tagLastInput = performance.now();
+      };
+      ["pointermove", "mousemove", "touchstart", "touchmove", "wheel", "scroll", "keydown", "pointerdown"].forEach((evn) =>
+        window.addEventListener(evn, markTagInput, { passive: true })
+      );
+
+      const tagMaxOpen = () => (window.innerWidth <= 480 ? 2 : window.innerWidth <= 1100 ? 2 : 3);
+      // Los tags abiertos por el usuario no se persisten entre recargas: si no hay nada guardado,
+      // no hay nada que restaurar. (Antes esta llamada apuntaba a una función que no existía y
+      // lanzaba un ReferenceError en cada lectura de telemetría, decenas de veces por segundo.)
+      const restoreStoredTags = () => {};
+      const liveTagSlots = () => tagSlots.filter((s) => s.idx >= 0 && !s.leaving);
+      const relRect = (el: Element) => {
+        const hr = heroRoot.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        return { x0: r.left - hr.left, y0: r.top - hr.top, x1: r.right - hr.left, y1: r.bottom - hr.top };
+      };
+      const overlap = (a: { x0: number; y0: number; x1: number; y1: number }, b: { x0: number; y0: number; x1: number; y1: number }, pad = 0) =>
+        a.x0 < b.x1 + pad && a.x1 > b.x0 - pad && a.y0 < b.y1 + pad && a.y1 > b.y0 - pad;
+      const canvasToHero = (x: number, y: number) => {
+        const cv = heroRoot.querySelector<HTMLElement>("[data-datasea]");
+        const hr = heroRoot.getBoundingClientRect();
+        const cr = cv?.getBoundingClientRect();
+        if (!cr) return { x, y };
+        return { x: x + (cr.left - hr.left), y: y + (cr.top - hr.top) };
+      };
+      const avoidRects = (skip?: HTMLElement) => {
+        const out: { x0: number; y0: number; x1: number; y1: number }[] = [];
+        const pushEl = (sel: string, pad = 8) => {
+          heroRoot.querySelectorAll(sel).forEach((el) => {
+            if (!(el instanceof HTMLElement) || el.hidden) return;
+            const r = relRect(el);
+            if (r.x1 - r.x0 < 4 || r.y1 - r.y0 < 4) return;
+            out.push({ x0: r.x0 - pad, y0: r.y0 - pad, x1: r.x1 + pad, y1: r.y1 + pad });
+          });
+        };
+        pushEl("[data-datos-center]", 14);
+        pushEl("[data-datos-toggle]", 10);
+        const panel = heroRoot.querySelector<HTMLElement>("[data-datos-panel]");
+        if (panel && !panel.classList.contains("is-collapsed")) pushEl("[data-datos-panel]", 10);
+        for (const s of liveTagSlots()) {
+          if (skip && s.el === skip) continue;
+          out.push(relRect(s.el));
+        }
+        const homes = (window as unknown as { __ygDatosHomes?: () => { x: number; y: number; pw: number; ph: number }[] }).__ygDatosHomes?.() || [];
+        for (const h of homes) {
+          const p = canvasToHero(h.x, h.y);
+          const hw = (h.pw || 40) / 2 + 4;
+          const hh = (h.ph || 16) / 2 + 4;
+          out.push({ x0: p.x - hw, y0: p.y - hh, x1: p.x + hw, y1: p.y + hh });
+        }
+        return out;
+      };
+      const placeTag = (el: HTMLElement, ax: number, ay: number) => {
+        const pw = el.offsetWidth || (window.innerWidth <= 480 ? 168 : 214);
+        const ph = el.offsetHeight || 108;
+        const W = heroRoot.clientWidth;
+        const H = heroRoot.clientHeight;
+        const pad = window.innerWidth <= 480 ? 6 : 10;
+        const clamp = (left: number, top: number) => ({
+          left: Math.max(pad, Math.min(W - pw - pad, left)),
+          top: Math.max(pad, Math.min(H - ph - pad, top)),
+        });
+        const candidates = [
+          clamp(ax - pw * 0.35, ay - ph - 12),
+          clamp(ax - pw * 0.35, ay + 14),
+          clamp(ax + 16, ay - ph * 0.55),
+          clamp(ax - pw - 16, ay - ph * 0.55),
+          clamp(ax - pw * 0.5, ay - ph - 8),
+        ];
+        const avoid = avoidRects(el);
+        let best = candidates[0];
+        let bestScore = -1e9;
+        for (const c of candidates) {
+          const box = { x0: c.left, y0: c.top, x1: c.left + pw, y1: c.top + ph };
+          if (box.x0 < pad - 1 || box.y0 < pad - 1 || box.x1 > W - pad + 1 || box.y1 > H - pad + 1) continue;
+          let score = 200 - Math.hypot(c.left + pw / 2 - ax, c.top + ph / 2 - ay) * 0.15;
+          for (const a of avoid) {
+            if (overlap(box, a, 2)) score -= 80 + Math.min(120, (Math.min(box.x1, a.x1) - Math.max(box.x0, a.x0)) * 0.4);
+          }
+          // Penalizar más el texto central y el botón SSH
+          const hard = avoid.slice(0, 3);
+          for (const a of hard) if (overlap(box, a, 0)) score -= 400;
+          if (score > bestScore) {
+            bestScore = score;
+            best = c;
+          }
+        }
+        if (bestScore < -350) return false;
+        el.style.left = `${Math.round(best.left)}px`;
+        el.style.top = `${Math.round(best.top)}px`;
+        el.style.right = "auto";
+        el.style.bottom = "auto";
+        return true;
+      };
+      const fillTag = (slot: TagSlot, r: Reading) => {
+        const meta = tagMeta(r.label);
+        const st = tagStatusOf(r);
+        const host = slot.el.querySelector("[data-tm-host]");
+        const status = slot.el.querySelector("[data-tm-status]");
+        const src = slot.el.querySelector("[data-tm-src]");
+        const proto = slot.el.querySelector("[data-tm-proto]");
+        const val = slot.el.querySelector("[data-tm-val]");
+        const last = slot.el.querySelector("[data-tm-last]");
+        if (host) host.textContent = `${nodeSlug(r.label)}@yarq`;
+        if (status) status.textContent = st;
+        if (src) src.textContent = meta.src;
+        if (proto) proto.textContent = meta.proto;
+        if (val) val.textContent = `${fmt(r.value, r.dec)}${r.unit}  ${st === "OK" ? "OK" : st}`;
+        if (last) last.textContent = clockCl();
+        slot.el.classList.toggle("is-warn", st === "WARN");
+        slot.el.classList.toggle("is-alert", st === "ALERT");
+        slot.el.setAttribute("aria-label", `${r.label} ${st}`);
+      };
+      const hideSlot = (slot: TagSlot) => {
+        slot.el.hidden = true;
+        slot.el.classList.remove("is-open", "is-in", "is-leaving", "is-warn", "is-alert");
+        slot.idx = -1;
+        slot.user = false;
+        slot.closeAt = -1;
+        slot.leaving = false;
+        if (slot.leaveTimer) {
+          window.clearTimeout(slot.leaveTimer);
+          slot.leaveTimer = 0;
+        }
+      };
+      const startLeave = (slot: TagSlot, delay = 0) => {
+        if (slot.idx < 0 || slot.leaving) return;
+        slot.leaving = true;
+        const go = () => {
+          slot.el.classList.add("is-leaving");
+          slot.el.classList.remove("is-in");
+          const finish = () => hideSlot(slot);
+          if (tagReduce) finish();
+          else slot.leaveTimer = window.setTimeout(finish, 360);
+        };
+        if (delay <= 0) go();
+        else slot.leaveTimer = window.setTimeout(go, delay);
+      };
+      const closeAllTagModals = (immediate = false) => {
+        const had = liveTagSlots().length > 0 || tagSlots.some((s) => s.idx >= 0);
+        if (immediate || tagReduce) tagSlots.forEach(hideSlot);
+        else {
+          let d = 0;
+          for (const s of tagSlots) {
+            if (s.idx < 0) continue;
+            startLeave(s, d);
+            d += 140;
+          }
+        }
+        return had;
+      };
+      (window as unknown as { __ygDatosCloseTagModals?: () => boolean }).__ygDatosCloseTagModals = () => closeAllTagModals(false);
+      (window as unknown as { __ygDatosTagModals?: () => unknown }).__ygDatosTagModals = () =>
+        liveTagSlots().map((s) => {
+          const r = relRect(s.el);
+          return {
+            idx: s.idx,
+            user: s.user,
+            label: readings[s.idx]?.label || "",
+            status: s.el.querySelector("[data-tm-status]")?.textContent || "",
+            x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1,
+            text: (s.el.textContent || "").replace(/\s+/g, " ").trim(),
+          };
+        });
+
+      const openTag = (idx: number, user: boolean, lifeMs?: number) => {
+        const r = readings[idx];
+        if (!r) return false;
+        const existing = tagSlots.find((s) => s.idx === idx && !s.leaving);
+        if (existing) {
+          if (user) {
+            existing.user = true;
+            existing.closeAt = -1;
+          }
+          fillTag(existing, r);
+          return true;
+        }
+        if (liveTagSlots().length >= tagMaxOpen()) {
+          const auto = liveTagSlots().find((s) => !s.user);
+          if (auto) startLeave(auto);
+          else if (!user) return false;
+          else {
+            const oldest = liveTagSlots()[0];
+            if (oldest) startLeave(oldest);
+          }
+        }
+        const slot = tagSlots.find((s) => s.idx < 0 && !s.leaving);
+        if (!slot) return false;
+        const pos = canvasToHero(r.x ?? 0, r.y ?? 0);
+        slot.idx = idx;
+        slot.user = user;
+        slot.leaving = false;
+        slot.closeAt = user ? -1 : performance.now() + (lifeMs ?? 2800 + Math.random() * 1600);
+        fillTag(slot, r);
+        slot.el.hidden = false;
+        slot.el.classList.add("is-open");
+        slot.el.classList.remove("is-leaving", "is-in");
+        if (!placeTag(slot.el, pos.x, pos.y)) {
+          hideSlot(slot);
+          return false;
+        }
+        if (tagReduce) slot.el.classList.add("is-in");
+        else requestAnimationFrame(() => slot.el.classList.add("is-in"));
+        return true;
+      };
+      const toggleUserTag = (idx: number) => {
+        markTagInput();
+        // Al operar, los autónomos se cierran escalonados y se respeta lo que abre el usuario.
+        let d = 0;
+        for (const s of tagSlots) {
+          if (s.idx >= 0 && !s.user && s.idx !== idx) {
+            startLeave(s, d);
+            d += 120;
+          }
+        }
+        const cur = tagSlots.find((s) => s.idx === idx && !s.leaving);
+        if (cur) {
+          startLeave(cur, 0);
+          return;
+        }
+        openTag(idx, true);
+      };
+
+      const tagCopyReady = () => Boolean((window as unknown as { __ygDatosCopyDone?: boolean }).__ygDatosCopyDone);
+      const tagEnterReady = () => Boolean((window as unknown as { __ygDatosEnterSeen?: boolean }).__ygDatosEnterSeen);
+      const tagCanAuto = () => {
+        if (activeMode !== "engineer") return false;
+        if (document.hidden || tagReduce) return false;
+        if (!tagCopyReady() || !tagEnterReady()) return false;
+        const idleNeed = tagCoarse ? 2200 : 1800;
+        return performance.now() - tagLastInput > idleNeed;
+      };
+      const pickAutoIdx = () => {
+        if (!readings.length) return -1;
+        const open = new Set(liveTagSlots().map((s) => s.idx));
+        const midX = heroRoot.clientWidth / 2;
+        const midY = heroRoot.clientHeight * 0.42;
+        const cands: number[] = [];
+        for (let i = 0; i < readings.length; i++) {
+          if (open.has(i) || readings[i].x == null) continue;
+          const p = canvasToHero(readings[i].x as number, readings[i].y as number);
+          // Evitar el bloque central de texto
+          if (Math.abs(p.x - midX) < 120 && Math.abs(p.y - midY) < 70) continue;
+          cands.push(i);
+        }
+        if (!cands.length) return -1;
+        return cands[Math.floor(Math.random() * cands.length)];
+      };
+      const tickTagTour = () => {
+        tagRaf = requestAnimationFrame(tickTagTour);
+        if (activeMode !== "engineer") {
+          if (tagSlots.some((s) => s.idx >= 0)) closeAllTagModals(true);
+          return;
+        }
+        const now = performance.now();
+        for (const s of tagSlots) {
+          if (s.idx >= 0 && !s.user && !s.leaving && s.closeAt > 0 && now >= s.closeAt) startLeave(s);
+        }
+        if (!tagCanAuto()) return;
+        if (now < tagNextAt) return;
+        if (liveTagSlots().length >= tagMaxOpen()) {
+          tagNextAt = now + 600;
+          return;
+        }
+        const idx = pickAutoIdx();
+        if (idx < 0) {
+          tagNextAt = now + 800;
+          return;
+        }
+        if (openTag(idx, false)) tagNextAt = now + (tagCoarse ? 2600 : 1400 + Math.random() * 900);
+        else tagNextAt = now + 500;
+      };
+      if (!tagRaf) tagRaf = requestAnimationFrame(tickTagTour);
+
+      tagSlots.forEach((slot) => {
+        slot.el.querySelector("[data-tm-close]")?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          markTagInput();
+          startLeave(slot);
+        });
+      });
+
+
+      const clearSelection = () => {
+        selected = -1;
+        window.dispatchEvent(new CustomEvent("yarq:select-node", { detail: { index: -1 } }));
+        if (activeMode === "engineer") closeAllTagModals(false);
+        syncDetailVisibility();
+      };
+
+      let ignoreTermOutside = false;
+      heroRoot.addEventListener("pointerdown", (e) => {
+        if (activeMode !== "engineer") return;
+        if (!liveTagSlots().length) return;
+        if (ignoreTermOutside) return;
+        const t = e.target as Node | null;
+        if (t && tagSlots.some((slot) => slot.el.contains(t))) return;
+        const tgt = t instanceof Element ? t : t?.parentElement;
+        if (tgt?.closest("[data-datos-panel], [data-datos-toggle], [data-mode-btn], [data-hero-hud]")) return;
+        closeAllTagModals(false);
+        selected = -1;
+        window.dispatchEvent(new CustomEvent("yarq:select-node", { detail: { index: -1 } }));
+      });
+      ifClose?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        clearSelection();
+      });
+
+      const syncDetailVisibility = (replay = false) => {
+        const isData = activeMode === "engineer";
+        const isIface = activeMode === "color";
+        if (!isData) closeAllTagModals(true);
+        if (analysisHint) analysisHint.classList.toggle("is-visible", isData && liveTagSlots().length === 0);
+        if (ifaceDetail) ifaceDetail.hidden = !(isIface && selected >= 0);
+        if (isIface && selected >= 0 && anchorPos.x > 0) {
+          positionPopover(ifaceDetail, anchorPos.x, anchorPos.y, replay);
+        }
+      };
+
+      const renderIfaceDetail = () => {
+        const r = selected >= 0 ? readings[selected] : null;
+        if (!r || !ifaceDetail) return;
+        ifaceDetail.style.setProperty("--if-col", r.col);
+        if (ifTitle) ifTitle.textContent = r.label;
+        if (ifSpeed) ifSpeed.textContent = r.speed;
+        if (ifValue) ifValue.textContent = fmt(r.value, r.dec);
+        if (ifUnit) ifUnit.textContent = r.unit.trim();
+        if (ifAction) ifAction.textContent = r.action;
+        // Nivel de la condición dentro de su rango normal (sin datos de personas)
+        const devLevel = (r.value - r.base) / Math.max(1e-6, r.amp);
+        const levelPct = Math.max(8, Math.min(100, Math.round(50 + devLevel * 40)));
+        if (ifUsers) ifUsers.textContent = `${levelPct} %`;
+        if (ifBar) ifBar.style.width = `${levelPct}%`;
+      };
+
+      window.addEventListener("yarq:node-select", (e: Event) => {
+        const d = (e as CustomEvent<{ index?: number; x?: number; y?: number }>).detail;
+        selected = typeof d?.index === "number" ? d.index : -1;
+        if (d?.x && d?.y) anchorPos = { x: d.x, y: d.y };
+        if (selected >= 0) {
+          ignoreTermOutside = true;
+          window.setTimeout(() => {
+            ignoreTermOutside = false;
+          }, 0);
+        }
+        if (activeMode === "engineer") {
+          if (selected < 0) closeAllTagModals(false);
+          else toggleUserTag(selected);
+          return;
+        }
+        syncDetailVisibility(true);
+        if (activeMode === "color") {
+          renderIfaceDetail();
+        }
+      });
+
+      window.addEventListener("yarq:telemetry", (e: Event) => {
+        const d = (e as CustomEvent<{
+          readings: Reading[];
+          selected?: number;
+        }>).detail;
+        if (!d || activeMode === "clean") return;
+        readings = d.readings;
+        readings.forEach((r, i) => {
+          const arr = history[i] || (history[i] = []);
+          arr.push(r.value);
+          if (arr.length > WINDOW) arr.shift();
+        });
+        if (activeMode === "engineer") {
+          restoreStoredTags();
+          for (const slot of liveTagSlots()) {
+            const r = readings[slot.idx];
+            if (r) fillTag(slot, r);
+          }
+        } else if (activeMode === "color" && selected >= 0) {
+          renderIfaceDetail();
+        }
+      });
+
+      const applyModeLayout = () => {
+        selected = -1;
+        if (activeMode === "clean") readings = [];
+        if (activeMode !== "engineer") closeAllTagModals(true);
+        syncDetailVisibility();
+      };
+      window.addEventListener("yarq:reality", () => applyModeLayout());
+      applyModeLayout();
+
+      window.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape") return;
+        if (activeMode === "engineer" && liveTagSlots().length) {
+          closeAllTagModals(false);
+        } else if (selected >= 0) {
+          clearSelection();
+        }
+      });
+    }
+  </script>
+
+  <style>
+    /* Ocultar capas de fondo que manchan */
+    .lab-aurora--a,
+    .lab-aurora--b,
+    .lab-aurora--c,
+    .lab-aurora--d {
+      display: none !important;
+    }
+    .lab-mesh {
+      opacity: 0 !important;
+      background-image: none !important;
+      mask-image: none !important;
+      -webkit-mask-image: none !important;
+    }
+    .lab-field {
+      background: #ffffff !important;
+    }
+
+    /* El gris forzado aplana Datos: en engineer se anula desde global.css */
+    .hero--sea.is-engineer-mode .datasea-canvas {
+      filter: none !important;
+      opacity: 1 !important;
+    }
+    .hero--sea.is-engineer-mode .lab-field {
+      background: #0a1020 !important;
+    }
+  </style>
+</BaseLayout>
