@@ -13,3 +13,4 @@ CONSUMERS.yaml
 **/CONSUMERS.yaml
 recent_main_commits.txt
 **/recent_main_commits.txt
+*.bak*

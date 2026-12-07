@@ -213,57 +213,22 @@ const dockShort: Record<string, string> = {
 
     window.addEventListener("wheel", onWheel, { passive: false });
 
-    // Clic en la nave Y "Explorar": la nave despega por delante de la sección
-    // entrante (clon fijo sobre todo el sitio) y recién después baja el scroll.
-    // Así ningún div del hero ni de la sección siguiente la tapa.
-    const launchExplore = (btn: HTMLButtonElement, useSmooth: boolean) => {
-      if (btn.dataset.launching === "1") return;
-      btn.dataset.launching = "1";
-      const veil = document.querySelector<HTMLElement>("[data-dive-veil]");
-
-      // Clon en position:fixed para que la nave vuele sobre la siguiente sección.
-      const rect = btn.getBoundingClientRect();
-      const ghost = btn.cloneNode(true) as HTMLElement;
-      ghost.classList.remove("is-launching");
-      ghost.classList.add("hero-drone-cta--ghost");
-      ghost.removeAttribute("data-dive-drone");
-      ghost.removeAttribute("aria-label");
-      ghost.setAttribute("aria-hidden", "true");
-      ghost.style.left = `${rect.left + rect.width / 2}px`;
-      ghost.style.top = `${rect.top}px`;
-      ghost.style.width = `${rect.width}px`;
-      document.body.appendChild(ghost);
-
-      // La nave original se oculta al instante; el clon hace el despegue visible.
-      btn.classList.add("is-hidden-launch");
-      void ghost.offsetWidth;
-      ghost.classList.add("is-launching");
-
-      window.setTimeout(() => veil?.classList.add("is-active"), 300);
-      window.setTimeout(() => {
-        if (useSmooth) smoothScrollTo(brainEl.offsetTop, 920);
-        else brainEl.scrollIntoView({ behavior: "smooth" });
-      }, 560);
-      window.setTimeout(() => veil?.classList.remove("is-active"), 1080);
-      window.setTimeout(() => {
-        ghost.remove();
-        btn.classList.remove("is-hidden-launch");
-        delete btn.dataset.launching;
-      }, 1400);
+    // Scroll suave al hacer clic en los CTAs del hero
+    const scrollToBrain = (useSmooth: boolean) => {
+      if (useSmooth) smoothScrollTo(brainEl.offsetTop, 920);
+      else brainEl.scrollIntoView({ behavior: "smooth" });
     };
 
-    const diveBtn = document.querySelector<HTMLButtonElement>("[data-dive-drone]");
-    diveBtn?.addEventListener("click", () => launchExplore(diveBtn, true));
-  } else if (brainEl) {
-    // Movimiento reducido: sin clon ni despegue, solo el desplazamiento suave.
-    const diveBtn = document.querySelector<HTMLButtonElement>("[data-dive-drone]");
-    diveBtn?.addEventListener("click", () => {
-      if (diveBtn.dataset.launching === "1") return;
-      diveBtn.dataset.launching = "1";
-      window.setTimeout(() => brainEl.scrollIntoView({ behavior: "smooth" }), 120);
-      window.setTimeout(() => {
-        delete diveBtn.dataset.launching;
-      }, 900);
+    // Delegar clics en los CTAs del hero
+    document.addEventListener("click", (e) => {
+      const link = (e.target as HTMLElement | null)?.closest(".hero-cta");
+      if (!link) return;
+      e.preventDefault();
+      const href = link.getAttribute("href");
+      if (href?.startsWith("#")) {
+        const target = document.querySelector(href);
+        if (target) scrollToBrain(true);
+      }
     });
   }
 

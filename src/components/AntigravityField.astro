@@ -27,6 +27,9 @@ const { class: className = "" } = Astro.props;
       let raf = 0;
       let lastScrollY = window.scrollY;
       let scrollVel = 0;
+      // Performance: throttle frame rate for smooth rendering
+      let lastFrameTime = 0;
+      const minFrameInterval = reduce ? 100 : 50; // ~10fps with reduce-motion, ~20fps normal
 
       const palette = [
         "rgba(2, 132, 199, 0.36)",
@@ -123,6 +126,13 @@ const { class: className = "" } = Astro.props;
       resize();
 
       function tick() {
+        // Frame throttling: solo actualizar cada minFrameInterval ms
+        const now = performance.now();
+        if (now - lastFrameTime < minFrameInterval) {
+          raf = requestAnimationFrame(tick);
+          return;
+        }
+        lastFrameTime = now;
         ctx.clearRect(0, 0, w, h);
         scrollVel *= 0.88;
         if (Math.abs(scrollVel) < 0.02) scrollVel = 0;

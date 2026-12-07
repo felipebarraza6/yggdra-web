@@ -220,7 +220,7 @@
         let shipAimLen = 1;
         const shipWander = { x: 0, y: 0 };
 
-        // Patrulla de Vacío: la nave se mece alrededor de ARQ con la proa arriba,
+        // Patrulla de Vacío: la nave se mece alrededor de YARQ con la proa arriba,
         // mostrando el frente y el costado mientras deriva.
         let shipPatrolPhase = 0;
         // La construcción (desarme → otra nave) ocurre UNA sola vez: al aparecer por
@@ -553,7 +553,7 @@
         type S3Face = { p: S3V[]; kind: number; pc: S3V; grp: number; wear?: number };
         const shipMeshByVariant: (S3Face[] | null)[] = [null, null, null];
         // Paleta Tokyo Night (índigo noche + cian eléctrico + violeta/sakura neón) con adaptación por modo
-        const SHIP_PRESENCE = 1.6; // presencia en pantalla: más ancha y legible, sin tapar ARQ
+        const SHIP_PRESENCE = 1.6; // presencia en pantalla: más ancha y legible, sin tapar YARQ
         const SHIP_TOKYO_LIGHT = [42, 50, 78];
         const SHIP_TOKYO_DARK = [22, 26, 44];
         const SHIP_TOKYO_COLLAR = [17, 20, 34];
@@ -1796,7 +1796,7 @@
           }
           const shipX = restX + shipOff.x;
           const shipY = restY + shipOff.y;
-          // En Vacío la nave patrulla dentro del ancho de ARQ, no todo el horizonte:
+          // En Vacío la nave patrulla dentro del ancho de YARQ, no todo el horizonte:
           // el recorrido es corto y orgánico, y nunca se recorta contra el borde derecho.
           const arqFs = arqFontSize();
           const arqCy = h * 0.44 + arqOffsetY();
@@ -1816,13 +1816,13 @@
             y1: arqCy + arqFs * 0.62 + arqPadY - restY,
           };
           const shipR = yFontSize() * 0.22 * SHIP_PRESENCE;
-          // Franja segura: en Vacío la nave ronda SIEMPRE bajo ARQ (el subtítulo ya no está
+          // Franja segura: en Vacío la nave ronda SIEMPRE bajo YARQ (el subtítulo ya no está
           // ahí, así que el hueco de abajo es suyo) y nunca sube al titular.
           const localTop = 48 - restY;
           const localBottom = h - 72 - restY;
-          const bandTopRaw = arqBox.y1 + shipR * 1.35; // banda clara de la caja ARQ: sin empujones
+          const bandTopRaw = arqBox.y1 + shipR * 1.35; // banda clara de la caja YARQ: sin empujones
           const bandBot = h + 150 - restY;
-          // La banda bajo ARQ entra suave al montar: la nave desciende desde su posa de Y
+          // La banda bajo YARQ entra suave al montar: la nave desciende desde su posa de Y
           // sin saltos — el suelo avanza despacio y la nave lo sigue por el flanco.
           const bandEase = ss01(0.25, 0.95, intro);
           const bandTop = bandTopRaw * bandEase;
@@ -1840,7 +1840,7 @@
           }
           const clampX = (v: number) => Math.max(-maxRx, Math.min(maxRx, v));
           const clampY = (v: number) => Math.max(lowY, Math.min(maxDown, v));
-          // Expulsa el objetivo de la caja ARQ (nunca pisar el logo).
+          // Expulsa el objetivo de la caja YARQ (nunca pisar el logo).
           // Siempre por los flancos (izq/der): un cruce vertical hacia abajo se convierte
           // en un arco alrededor del logo en vez de un salto a través de las letras.
           const keepOutArq = (x: number, y: number) => {
@@ -1923,7 +1923,7 @@
           const shipSide = shipOff.x >= 0 ? 1 : -1;
           if (!exploreFree && lastShipSide && shipSide !== lastShipSide) shipFlipTarget += Math.PI;
           lastShipSide = shipSide;
-          // Defensa final: el casco jamás se posa sobre el logo ARQ (en Vacío ya queda bajo la R)
+          // Defensa final: el casco jamás se posa sobre el logo YARQ (en Vacío ya queda bajo la R)
           if (!exploreFree) {
             const free = keepOutArq(shipOff.x, shipOff.y);
             if (free.x !== shipOff.x) {

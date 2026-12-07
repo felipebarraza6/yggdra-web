@@ -36,7 +36,7 @@ export function githubForProject(project: Project) {
 
 /**
  * Envuelve referencias internas de la vertical hídrica bajo el ecosistema Nereus API
- * y normaliza la marca pública a Y ARQ.
+ * y normaliza la marca pública a YARQ.
  */
 export function publicOrg(company?: string): string {
   const raw = (company || "").trim();
