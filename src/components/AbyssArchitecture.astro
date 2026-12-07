@@ -213,12 +213,6 @@ const dockShort: Record<string, string> = {
 
     window.addEventListener("wheel", onWheel, { passive: false });
 
-    // Scroll suave al hacer clic en los CTAs del hero
-    const scrollToBrain = (useSmooth: boolean) => {
-      if (useSmooth) smoothScrollTo(brainEl.offsetTop, 920);
-      else brainEl.scrollIntoView({ behavior: "smooth" });
-    };
-
     // Delegar clics en los CTAs del hero
     document.addEventListener("click", (e) => {
       const link = (e.target as HTMLElement | null)?.closest(".hero-cta");
@@ -226,8 +220,8 @@ const dockShort: Record<string, string> = {
       e.preventDefault();
       const href = link.getAttribute("href");
       if (href?.startsWith("#")) {
-        const target = document.querySelector(href);
-        if (target) scrollToBrain(true);
+        const target = document.querySelector<HTMLElement>(href);
+        if (target) smoothScrollTo(target.offsetTop - 20, 920);
       }
     });
   }

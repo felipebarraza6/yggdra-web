@@ -11,10 +11,13 @@ import "@fontsource/jetbrains-mono/500.css";
 import "../styles/global.css";
 import ParticleYMark from "../components/ParticleYMark.astro";
 import AntigravityField from "../components/AntigravityField.astro";
+import type { HeroModeId } from "../lib/modes";
 
 interface Props {
   title?: string;
   description?: string;
+  home?: boolean;
+  initialMode?: HeroModeId;
 }
 
 const {
