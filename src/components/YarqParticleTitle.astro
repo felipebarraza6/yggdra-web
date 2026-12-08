@@ -123,7 +123,7 @@
           return h * 0.30;
         }
         function yOffset() {
-          return -h * 0.16;
+          return h * 0.24;
         }
         function arqOffsetY() {
           return h * 0.265;
@@ -143,7 +143,7 @@
           if (idx === 0) return w * 0.5;
           if (idx === 1) return w * 0.5 - fs * 0.82;
           if (idx === 2) return w * 0.5 - fs * 0.2;
-          return w * 0.5 + fs * 0.78;
+          return w * 0.5 + fs * 0.42;
         }
         // Q de logotipo: anillo con corte (eco del ∅) y cola geométrica en 45°.
         function pathLogoQ(c: CanvasRenderingContext2D, fs: number) {
@@ -498,13 +498,7 @@
             } else {
               c.scale(pose.s, pose.s);
               c.font = `700 ${aFs}px "Space Grotesk", "Manrope", sans-serif`;
-              if (idx === 3) {
-                c.beginPath();
-                pathLogoQ(c, aFs);
-                c.fill("evenodd");
-              } else {
-                c.fillText(ch, 0, 0);
-              }
+              c.fillText(ch, 0, 0);
             }
             c.restore();
           });

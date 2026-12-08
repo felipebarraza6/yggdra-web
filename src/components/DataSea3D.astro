@@ -1202,272 +1202,43 @@
         ctx.fillStyle = lightG;
         ctx.fillRect(0, 0, w, coastY);
 
-        // Malla y cubos solo en el cielo, por encima de la silueta de las montañas (nunca las atraviesan)
+        // Solo cielo limpio con estrellas por encima de las montañas (sin líneas de malla ni arcos)
         ctx.clip(skyAboveMountainsPath(coastY));
 
-        // Malla de la bóveda en gris pizarra, finísima; se pierde hacia el horizonte
-        ctx.lineWidth = 0.75;
-        ctx.strokeStyle = "rgb(112, 122, 138)";
-        for (let k = 0; k < 4; k++) {
-          ctx.globalAlpha = ga0 * LVL[k] * 0.62;
-          ctx.stroke(lv[k]);
-        }
-        ctx.globalAlpha = ga0 * 0.1;
-        ctx.lineWidth = 0.7;
-        ctx.stroke(vertSoft);
-        ctx.stroke(vertStrong);
-        ctx.globalAlpha = ga0;
-
-        // Pulsos de energía que se expanden desde el centro por la malla de la bóveda
+        // Múltiples estrellas titilando en la bóveda del cielo (sin cuadros)
         {
-          const ecx = w * 0.5;
-          const ecy = coastY;
-          ctx.save();
-          ctx.lineCap = "round";
-          for (let i = 0; i < 4; i++) {
-            const u = (t * 0.11 + i / 4) % 1;
-            const rad = 28 + u * Math.max(w, coastY) * 0.95;
-            const ea = 0.15 * (1 - u) * (1 - u) * ga0;
-            if (ea < 0.008) continue;
+          const isDarkSky = fullReality || document.documentElement.getAttribute("data-theme") === "dark";
+          const starCount = 420;
+          for (let i = 0; i < starCount; i++) {
+            const h1 = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+            const h2 = Math.sin(i * 269.5 + 183.3) * 43758.5453;
+            const h3 = Math.sin(i * 419.2 + 71.9) * 43758.5453;
+            const rx = h1 - Math.floor(h1);
+            const ry = h2 - Math.floor(h2);
+            const rz = h3 - Math.floor(h3);
+            const sx = rx * w;
+            const sy = ry * coastY * 0.94;
+            const twinkle = 0.45 + 0.55 * Math.sin(t * (0.9 + rz * 2.2) + i * 1.7);
+            const alpha = ga0 * (isDarkSky ? (0.22 + rz * 0.58) : (0.28 + rz * 0.52)) * twinkle;
+            if (alpha < 0.02) continue;
+            const r = 0.7 + rz * 1.5;
+            ctx.globalAlpha = alpha;
+            if (isDarkSky) {
+              ctx.fillStyle = rz > 0.72 ? "rgba(186, 230, 253, 0.95)" : "rgba(241, 245, 249, 0.92)";
+            } else {
+              ctx.fillStyle = rz > 0.72 ? "rgba(2, 132, 199, 0.85)" : "rgba(15, 23, 42, 0.75)";
+            }
             ctx.beginPath();
-            ctx.arc(ecx, ecy, rad, Math.PI, 0);
-            ctx.strokeStyle = `rgba(214, 210, 200, ${ea.toFixed(3)})`;
-            ctx.lineWidth = 1.1 + (1 - u) * 1.8;
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.arc(ecx, ecy, Math.max(8, rad * 0.985), Math.PI, 0);
-            ctx.strokeStyle = `rgba(168, 176, 188, ${(ea * 0.45).toFixed(3)})`;
-            ctx.lineWidth = 0.6;
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
-
-        // Celdas hundidas integradas a la bóveda (vidrio gris, como el piso pero más suaves y curvadas)
-        const cellCount = (rows - 1) * (cols - 1);
-        if (skyCellHeat.length !== cellCount) skyCellHeat = new Float32Array(cellCount);
-        if (skyCellLed.length !== cellCount) skyCellLed = new Float32Array(cellCount);
-        const HOVER_R = Math.min(150, Math.max(100, w * 0.11));
-        const scanActive = !fullReality && !engineerMode;
-        const skyLightX = w * 0.5;
-        const skyLightY = coastY;
-        const sstep = (e0: number, e1: number, x: number) => {
-          const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
-          return k * k * (3 - 2 * k);
-        };
-        const wallP: Path2D[] = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
-        const floorP: Path2D[] = [new Path2D(), new Path2D(), new Path2D()];
-        const rimLitP = new Path2D();
-        const rimShP = new Path2D();
-        const specP: Path2D[] = [new Path2D(), new Path2D(), new Path2D()];
-        const ledP: Path2D[] = [new Path2D(), new Path2D(), new Path2D()];
-        const hoverP = new Path2D();
-        const wallA = [0, 0, 0, 0];
-        const floorA = [0, 0, 0];
-        let hoverA = 0;
-        let hoverN = 0;
-        for (let rz = 0; rz < rows - 1; rz++) {
-          for (let cx = 0; cx < cols - 1; cx++) {
-            const ci = rz * (cols - 1) + cx;
-            const p00 = skyGrid[rz][cx];
-            const p10 = skyGrid[rz][cx + 1];
-            const p11 = skyGrid[rz + 1][cx + 1];
-            const p01 = skyGrid[rz + 1][cx];
-            const mx = (p00.x + p10.x + p11.x + p01.x) * 0.25;
-            const my = (p00.y + p10.y + p11.y + p01.y) * 0.25;
-            if (mx < -50 || mx > w + 50 || my < -20 || my > coastY - 6) {
-              skyCellHeat[ci] *= 0.88;
-              continue;
-            }
-            const span = Math.hypot(p10.x - p00.x, p10.y - p00.y);
-            if (span < 5) {
-              skyCellHeat[ci] *= 0.9;
-              continue;
-            }
-            const tdx = (mx - textSafe.cx) / Math.max(1, textSafe.rx * 1.2);
-            const tdy = (my - textSafe.cy) / Math.max(1, textSafe.ry * 1.2);
-            const td = tdx * tdx + tdy * tdy;
-            if (td < 0.72) {
-              skyCellHeat[ci] *= 0.85;
-              continue;
-            }
-            const safeK = Math.min(1, Math.max(0, (td - 0.72) / 0.55));
-            let occluded = false;
-            const qx = [p00.x, p10.x, p11.x, p01.x];
-            const qy = [p00.y, p10.y, p11.y, p01.y];
-            for (let qi = 0; qi < 4; qi++) {
-              if (qy[qi] > crestYAt(qx[qi], coastY) - 10) {
-                occluded = true;
-                break;
-              }
-            }
-            if (!occluded && my > crestYAt(mx, coastY) - 14) occluded = true;
-            if (occluded) {
-              skyCellHeat[ci] *= 0.85;
-              continue;
-            }
-            const hCell = cellHash(cx + 13, rz + 7);
-            let tgt = 0;
-            if (mouse.active && mouse.py <= coastY + 40) {
-              const d = Math.hypot(mx - mouse.px, my - mouse.py);
-              if (d < HOVER_R) {
-                const prox = 1 - d / HOVER_R;
-                tgt = Math.max(tgt, prox * prox * 0.55);
-              }
-            }
-            if (scanActive && !mouse.active) {
-              const dScan = Math.hypot(mx - expLensX, my - expLensY);
-              if (dScan < HOVER_R * 0.7) tgt = Math.max(tgt, (1 - dScan / (HOVER_R * 0.7)) * 0.14);
-            }
-            const curH = skyCellHeat[ci];
-            skyCellHeat[ci] = curH + (tgt - curH) * (tgt > curH ? 0.14 : 0.045);
-            const hv = skyCellHeat[ci];
-            // LED orgánico: enciende y apaga con fundido, nunca satura a blanco (menos en el centro)
-            let ledTgt = 0;
-            if (hCell < 0.46) {
-              const per = 6.5 + cellHash(cx + 41, rz + 19) * 8;
-              const ph = (t / per + hCell) % 1;
-              ledTgt = sstep(0, 0.12, ph) * (1 - sstep(0.3, 0.5, ph)) * 0.75;
-            }
-            const curL = skyCellLed[ci];
-            skyCellLed[ci] = curL + (ledTgt - curL) * (ledTgt > curL ? 0.1 : 0.045);
-            const n1 = noise2(cx * 0.17 + t * 0.09, rz * 0.23 + t * 0.07);
-            const n2 = noise2(cx * 0.31 - t * 0.06 + hCell * 4, rz * 0.19 + t * 0.11);
-            const breathe = 0.5 + 0.5 * Math.sin(t * 0.48 + hCell * 18);
-            const haze = 1 - Math.pow(Math.max(0, my / Math.max(1, coastY)), 2.4) * 0.58;
-            const vis = safeK * haze;
-            if (vis < 0.04) continue;
-            const toLX = skyLightX - mx;
-            const toLY = skyLightY - my;
-            const tll = Math.hypot(toLX, toLY) || 1;
-            const lightX = toLX / tll;
-            const lightY = toLY / tll;
-            const centerProx = Math.min(1, tll / Math.max(1, Math.min(w, coastY) * 0.55));
-            const brightCap = 0.42 + 0.58 * centerProx; // el centro no se va a blanco
-            // Vidrio con relieve: hundimiento + bisel
-            const dep = 0.2 + 0.05 * breathe + 0.03 * n2 + hv * 0.08;
-            const inset = 0.08 + 0.03 * n1;
-            const bx = qx.map((x) => x + (mx - x) * inset);
-            const by = qy.map((y) => y + (my - y) * inset);
-            const fx = bx.map((x) => mx + (x - mx) * (1 - dep));
-            const fy = by.map((y) => my + (y - my) * (1 - dep));
-            const cA = ga0 * vis * (0.32 + 0.18 * n1 + hv * 0.18) * (0.72 + 0.28 * centerProx);
-            for (let e = 0; e < 4; e++) {
-              const e2 = (e + 1) & 3;
-              const emx = (bx[e] + bx[e2]) * 0.5;
-              const emy = (by[e] + by[e2]) * 0.5;
-              const nx = emx - mx;
-              const ny = emy - my;
-              const nl = Math.hypot(nx, ny) || 1;
-              const shade = 0.5 + 0.5 * ((-nx / nl) * lightX + (-ny / nl) * lightY);
-              const bi = Math.min(3, Math.max(0, Math.floor(shade * 4)));
-              wallP[bi].moveTo(bx[e], by[e]);
-              wallP[bi].lineTo(bx[e2], by[e2]);
-              wallP[bi].lineTo(fx[e2], fy[e2]);
-              wallP[bi].lineTo(fx[e], fy[e]);
-              wallP[bi].closePath();
-              wallA[bi] = (wallA[bi] * 7 + cA * (0.55 + 0.3 * (1 - shade))) / 8;
-              // Borde interior: iluminado del lado de la luz, sombra del opuesto
-              const ix0 = fx[e] + (mx - fx[e]) * 0.08;
-              const iy0 = fy[e] + (my - fy[e]) * 0.08;
-              const ix1 = fx[e2] + (mx - fx[e2]) * 0.08;
-              const iy1 = fy[e2] + (my - fy[e2]) * 0.08;
-              const rim = shade > 0.55 ? rimLitP : rimShP;
-              rim.moveTo(fx[e], fy[e]);
-              rim.lineTo(fx[e2], fy[e2]);
-              rim.lineTo(ix1, iy1);
-              rim.lineTo(ix0, iy0);
-              rim.closePath();
-            }
-            const fi = hv > 0.22 ? 2 : hv > 0.08 ? 1 : 0;
-            floorP[fi].moveTo(fx[0], fy[0]);
-            floorP[fi].lineTo(fx[1], fy[1]);
-            floorP[fi].lineTo(fx[2], fy[2]);
-            floorP[fi].lineTo(fx[3], fy[3]);
-            floorP[fi].closePath();
-            floorA[fi] = (floorA[fi] * 7 + cA * 0.65) / 8;
-            // Reflejo especular diagonal sobre el vidrio (no tapa el relieve)
-            const specK = (0.35 + 0.4 * n1 + hv * 0.2) * vis * brightCap;
-            const si = specK > 0.55 ? 2 : specK > 0.32 ? 1 : 0;
-            const sx0 = fx[0] * 0.55 + fx[1] * 0.45;
-            const sy0 = fy[0] * 0.55 + fy[1] * 0.45;
-            const sx1 = fx[0] * 0.2 + fx[1] * 0.8;
-            const sy1 = fy[0] * 0.2 + fy[1] * 0.8;
-            const sx2 = fx[2] * 0.35 + fx[3] * 0.65;
-            const sy2 = fy[2] * 0.35 + fy[3] * 0.65;
-            const sx3 = fx[2] * 0.7 + fx[3] * 0.3;
-            const sy3 = fy[2] * 0.7 + fy[3] * 0.3;
-            specP[si].moveTo(sx0, sy0);
-            specP[si].lineTo(sx1, sy1);
-            specP[si].lineTo(sx2, sy2);
-            specP[si].lineTo(sx3, sy3);
-            specP[si].closePath();
-            let led = skyCellLed[ci] * vis;
-            if (hv > 0.04) led = Math.max(led, hv * 0.45);
-            led = Math.min(led, 0.2 + 0.22 * centerProx);
-            if (led > 0.05) {
-              const li = led > 0.28 ? 2 : led > 0.14 ? 1 : 0;
-              const lx0 = fx.map((x) => mx + (x - mx) * 0.72);
-              const ly0 = fy.map((y) => my + (y - my) * 0.72);
-              ledP[li].moveTo(lx0[0], ly0[0]);
-              ledP[li].lineTo(lx0[1], ly0[1]);
-              ledP[li].lineTo(lx0[2], ly0[2]);
-              ledP[li].lineTo(lx0[3], ly0[3]);
-              ledP[li].closePath();
-            }
-            if (hv > 0.12) {
-              hoverP.moveTo(fx[0], fy[0]);
-              hoverP.lineTo(fx[1], fy[1]);
-              hoverP.lineTo(fx[2], fy[2]);
-              hoverP.lineTo(fx[3], fy[3]);
-              hoverP.closePath();
-              hoverA += cA * hv;
-              hoverN++;
+            ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fill();
+            if (rz > 0.86) {
+              ctx.globalAlpha = alpha * 0.25;
+              ctx.beginPath();
+              ctx.arc(sx, sy, r * 2.6, 0, Math.PI * 2);
+              ctx.fill();
             }
           }
-        }
-        const wallCol = [
-          "rgba(70, 78, 92, 0.58)",
-          "rgba(96, 106, 120, 0.5)",
-          "rgba(132, 142, 156, 0.44)",
-          "rgba(168, 176, 188, 0.36)",
-        ];
-        for (let i = 0; i < 4; i++) {
-          if (wallA[i] <= 0.002) continue;
-          ctx.globalAlpha = Math.min(0.55, wallA[i]);
-          ctx.fillStyle = wallCol[i];
-          ctx.fill(wallP[i]);
-        }
-        const floorCol = ["rgba(118, 126, 138, 0.28)", "rgba(136, 144, 156, 0.3)", "rgba(152, 160, 172, 0.32)"];
-        for (let i = 0; i < 3; i++) {
-          if (floorA[i] <= 0.002) continue;
-          ctx.globalAlpha = Math.min(0.36, floorA[i]);
-          ctx.fillStyle = floorCol[i];
-          ctx.fill(floorP[i]);
-        }
-        // Bordes interiores del vidrio
-        ctx.globalAlpha = Math.min(0.42, ga0 * 0.4);
-        ctx.fillStyle = "rgba(200, 206, 214, 0.28)";
-        ctx.fill(rimLitP);
-        ctx.fillStyle = "rgba(72, 80, 94, 0.28)";
-        ctx.fill(rimShP);
-        const specCol = ["rgba(214, 218, 224, 0.1)", "rgba(214, 218, 224, 0.16)", "rgba(214, 218, 224, 0.22)"];
-        for (let i = 0; i < 3; i++) {
-          ctx.globalAlpha = Math.min(0.28, ga0 * (0.14 + i * 0.06));
-          ctx.fillStyle = specCol[i];
-          ctx.fill(specP[i]);
-        }
-        // LED interno, gris claro limitado: no cubre el bisel ni quema el centro
-        const ledCol = ["rgba(196, 204, 214, 0.16)", "rgba(204, 210, 218, 0.22)", "rgba(210, 216, 222, 0.28)"];
-        for (let i = 0; i < 3; i++) {
-          ctx.globalAlpha = Math.min(0.3, ga0 * (0.16 + i * 0.07));
-          ctx.fillStyle = ledCol[i];
-          ctx.fill(ledP[i]);
-        }
-        if (hoverN > 0) {
-          ctx.globalAlpha = Math.min(0.22, (hoverA / hoverN) * 0.7);
-          ctx.fillStyle = "rgba(200, 208, 218, 0.4)";
-          ctx.fill(hoverP);
+          ctx.globalAlpha = ga0;
         }
         ctx.globalAlpha = ga0;
 

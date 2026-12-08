@@ -928,7 +928,7 @@ html[data-theme="dark"][data-mode="engineer"] .hero--sea {
   font-size: clamp(2.28rem, 4.15vw, 3.4rem);
   line-height: 1.04;
   letter-spacing: -0.038em;
-  color: #1c2128;
+  color: #09101a;
   font-weight: 700;
   max-width: none;
   margin: 0 auto;
@@ -940,12 +940,13 @@ html[data-theme="dark"][data-mode="engineer"] .hero--sea {
   justify-content: center;
   flex-wrap: nowrap;
   gap: 0.16em;
+  text-shadow: 0 1px 12px rgba(245, 248, 251, 0.85);
 }
 
 .hero--sea .lede {
   font-family: var(--font-body);
-  color: #6a7380;
-  font-weight: 400;
+  color: #334155;
+  font-weight: 500;
   font-size: clamp(0.82rem, 0.98vw, 0.96rem);
   line-height: 1.6;
   letter-spacing: 0.035em;
@@ -953,6 +954,7 @@ html[data-theme="dark"][data-mode="engineer"] .hero--sea {
   margin: 0.7rem auto 0.15rem;
   text-align: center;
   text-wrap: balance;
+  text-shadow: 0 1px 10px rgba(245, 248, 251, 0.85);
 }
 
 .hero--sea .hero-tagline,
@@ -2754,7 +2756,7 @@ html .hero--sea.is-engineer-mode .lab-field {
   flex-direction: column;
   align-items: center;
   gap: 0.45rem;
-  margin: 0.15rem 0 0.2rem;
+  margin: clamp(3.5rem, 8vh, 6rem) 0 0.2rem;
 }
 
 /* Altura del lienzo YARQ en la capa oscura: alinea el titular y el lede alrededor del logo */
@@ -4341,8 +4343,8 @@ body[data-mode="engineer"],
 
 /* ── Entrada por microdatos: título y subtítulo aparecen cuando las partículas convergen ── */
 .hero--sea .hero-copy-base .hero-intro-fade {
-  opacity: 0;
-  transition: opacity 1s ease, color 0.55s ease, text-shadow 0.55s ease, letter-spacing 0.8s ease;
+  opacity: 1;
+  transition: opacity 0.35s ease, color 0.55s ease, text-shadow 0.55s ease, letter-spacing 0.8s ease;
 }
 .hero--sea.is-text-in .hero-copy-base .hero-intro-fade {
   opacity: 1;
@@ -4470,7 +4472,19 @@ body[data-mode="engineer"],
 .hero--sea .hero-copy-base .hero-headline .hero-sigil {
   pointer-events: auto;
 }
+@keyframes sigil-pulse {
+  0%, 100% {
+    color: #09101a;
+    text-shadow: 0 0 12px rgba(245, 248, 251, 0.9);
+  }
+  50% {
+    color: #f8fafc;
+    text-shadow: 0 0 16px rgba(6, 182, 212, 0.75), 0 1px 8px rgba(9, 16, 26, 0.65);
+  }
+}
 .hero-sigil[data-theme-toggle] {
+  cursor: pointer;
+  animation: sigil-pulse 4.5s ease-in-out infinite;
   transition: color 0.6s ease, text-shadow 0.6s ease, transform 0.25s ease;
 }
 .hero-sigil[data-theme-toggle]:hover {
