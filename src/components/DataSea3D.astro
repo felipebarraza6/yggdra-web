@@ -127,7 +127,9 @@
       function voidMtnGate(nx: number) {
         const au = Math.abs(nx - 0.5);
         if (au <= VOID_VALLEY) return 0;
-        const x = Math.min(1, Math.max(0, (au - VOID_VALLEY) / 0.07));
+        // Rampa larga (0.14 en vez de 0.07): la montaña asciende desde el suelo del valle sin
+        // convertirse en un acantilado casi vertical en los flancos del valle central.
+        const x = Math.min(1, Math.max(0, (au - VOID_VALLEY) / 0.14));
         return x * x * (3 - 2 * x);
       }
       function voidMtnPoint(
@@ -330,6 +332,7 @@
       let yarqOrigin = { x: 0, y: 120 };
       // Medio ancho y medio alto del logo YARQ sólido: zona que los estorninos no deben ensuciar
       let yarqHalf = { x: 150, y: 60 };
+      let nightMix = 0;
       let fullReality = false;
       // El visor (portal) abierto en Vacío también es "mundo vivo": ahí se revelan las lecturas al pasar el mouse
       let portalLive = false;
@@ -3585,8 +3588,17 @@
             }
           }
           ridgeSamples[drawIdx] = pts;
+          // El corte en nx = 0.5 cae justo ENTRE dos muestras (0.49999999999999994 y 0.50604...):
+          // si cada lóbulo se queda con su propio lado, la unión deja una ranura vertical sin
+          // relleno en el centro del horizonte (esa es la franja blanca de bordes nítidos).
+          // Se comparte la muestra central en ambos lóbulos para que el relleno sea continuo.
+          let mid = pts.length >> 1;
+          if (heatOn) {
+            const found = pts.findIndex((p) => (p.nx ?? 0.5) >= 0.5);
+            if (found > 0) mid = found;
+          }
           const lobes: { x: number; y: number }[][] = heatOn
-            ? [pts.filter((p) => (p.nx ?? 0) <= 0.5), pts.filter((p) => (p.nx ?? 1) >= 0.5)].filter((l) => l.length > 2)
+            ? [pts.slice(0, mid + 1), pts.slice(mid)].filter((l) => l.length > 2)
             : [pts];
 
           // Calor por tramo: dónde pasa el escáner o una onda, la cordillera se "descifra"
@@ -7166,6 +7178,31 @@
         }
 
         ctx.restore();
+
+        // Vacío nocturno en tema oscuro: gradación suave (multiply + tinte) para que el paisaje
+        // sea un dark mode de verdad en vez de un negativo (cielo oscuro con colinas blancas)
+        const nightTarget =
+          !fullReality && !engineerMode && document.documentElement.getAttribute("data-theme") === "dark" ? 1 : 0;
+        nightMix += (nightTarget - nightMix) * 0.06;
+        if (ctx && nightMix > 0.01) {
+          // 1) Cielo opaco DETRÁS de la escena (el canvas suele ir transparente: el cielo lo pone el CSS)
+          ctx.save();
+          ctx.globalCompositeOperation = "destination-over";
+          ctx.fillStyle = `rgba(13, 19, 33, ${nightMix.toFixed(3)})`;
+          ctx.fillRect(0, 0, w, h);
+          // 2) Gradación nocturna: los blancos (colinas, piso) bajan a pizarra azulada
+          ctx.globalCompositeOperation = "multiply";
+          const mr = Math.round(255 + (66 - 255) * nightMix);
+          const mg = Math.round(255 + (86 - 255) * nightMix);
+          const mb = Math.round(255 + (132 - 255) * nightMix);
+          ctx.fillStyle = `rgb(${mr}, ${mg}, ${mb})`;
+          ctx.fillRect(0, 0, w, h);
+          // 3) Velo sutil de atmósfera nocturna
+          ctx.globalCompositeOperation = "source-over";
+          ctx.fillStyle = `rgba(9, 15, 28, ${(0.22 * nightMix).toFixed(3)})`;
+          ctx.fillRect(0, 0, w, h);
+          ctx.restore();
+        }
 
         if (!reduce && inView && !document.hidden) {
           // Avance por tiempo real (no por frame): si un frame se atrasa, la escena no se "pega"
