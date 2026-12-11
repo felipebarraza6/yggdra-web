@@ -173,6 +173,62 @@ def merge_clients(projects: list[dict], clients: dict) -> list[dict]:
     return projects
 
 
+# Redacción de las mismas categorías que detecta scripts/check_privacy.py
+# (rutas internas, infraestructura, hosts y nombres propios). Mantener en
+# sincronía con fetch_github_public.py y check_privacy.py.
+REDACTIONS: list[tuple[re.Pattern[str], str]] = [
+    # Rutas de API con verbo HTTP (mayúsculas: notación HTTP).
+    (
+        re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE)\s+/?[A-Za-z0-9_][A-Za-z0-9_./-]*"),
+        "[ruta interna]",
+    ),
+    # Infraestructura y entornos internos.
+    (re.compile(r"\b(?:nginx|daphne|staging|production)\b", re.I), "[infra]"),
+    # FTP (el host yggdra.cl se resuelve antes, contra la whitelist).
+    (re.compile(r"\bftp\b", re.I), "[infra]"),
+    # Nombres propios ya detectados en fugas.
+    (re.compile(r"\bMarce\b"), "[nombre]"),
+    (re.compile(r"\b(?:Macanuo|Sercotec)\b", re.I), "[cliente]"),
+    (re.compile(r"\bManí\b"), "[cliente]"),
+    (re.compile(r"\b(?:Uchanas|Michillan)\b", re.I), "[sucursal]"),
+]
+
+HOST_RE = re.compile(r"\b[a-z0-9-]+\.yggdra\.cl\b", re.I)
+
+# Resumen que quedó solo con marcadores tras la redacción.
+MARKERS_ONLY_RE = re.compile(
+    r"^(?:\s|\[(?:ruta interna|infra|host|nombre|cliente|sucursal)\])*$"
+)
+
+
+def _redact_host(match: re.Match[str]) -> str:
+    """Redacta hosts de yggdra.cl salvo los dominios públicos permitidos."""
+    if match.group(0).lower() in PUBLIC_APP_DOMAINS:
+        return match.group(0)
+    return "[host]"
+
+
+def redact_text(text: str) -> str:
+    """Redacta rutas internas, infraestructura, hosts y nombres propios."""
+    text = HOST_RE.sub(_redact_host, text)
+    for pattern, marker in REDACTIONS:
+        text = pattern.sub(marker, text)
+    return text
+
+
+def drop_unbalanced_parens(text: str) -> str:
+    """Elimina los «(» que quedaron sin cerrar tras la redacción."""
+    stack: list[int] = []
+    for i, ch in enumerate(text):
+        if ch == "(":
+            stack.append(i)
+        elif ch == ")" and stack:
+            stack.pop()
+    for i in reversed(stack):
+        text = text[:i] + text[i + 1 :]
+    return text
+
+
 def plain_summary(title: str) -> str:
     t = title.strip()
     t = re.sub(r"\s*\(#\d+\)\s*$", "", t)
@@ -183,14 +239,24 @@ def plain_summary(title: str) -> str:
         t,
         flags=re.I,
     )
-    t = re.sub(r"/api/[^\s,;]+", "el módulo correspondiente", t)
-    t = re.sub(r"\bsrc/[^\s,;]+", "", t)
-    t = re.sub(r"\bapi/apps/[^\s,;]+", "", t)
+    # Rutas /api/... → marcador neutro. Primero se elimina el paréntesis
+    # completo que solo envuelve la ruta (evita publicar textos con
+    # paréntesis sin cerrar, p. ej. «Módulo backend multi-coach
+    # (el módulo correspondiente») y luego se redacta cualquier resto.
+    t = re.sub(r"\(\s*/api/[^\s,;()]*\s*\)", " ", t)
+    t = re.sub(r"/api/[^\s,;()]+", "el módulo correspondiente", t)
+    t = re.sub(r"\bsrc/[^\s,;()]+", "", t)
+    t = re.sub(r"\bapi/apps/[^\s,;()]+", "", t)
     t = re.sub(r"https?://\S+", "", t)
+    t = redact_text(t)
     t = re.sub(r"\s{2,}", " ", t).strip(" .")
-    if t:
-        t = t[0].upper() + t[1:]
-    return t or "Actualización de la plataforma"
+    t = drop_unbalanced_parens(t)
+    t = re.sub(r"\s{2,}", " ", t).strip(" .")
+    # Si tras la limpieza solo quedan marcadores, usar texto genérico.
+    if not t or MARKERS_ONLY_RE.match(t):
+        return "Actualización de la plataforma"
+    t = t[0].upper() + t[1:]
+    return t
 
 
 def detect_module(title: str) -> str:

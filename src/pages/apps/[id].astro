@@ -185,7 +185,7 @@ const svgH = Math.max(240, 56 + mods.length * 40);
   }
 
   {
-    gh && (
+    gh && gh.fullName && (
       <section>
         <div class="wrap">
           <div class="section-head">
@@ -194,7 +194,7 @@ const svgH = Math.max(240, 56 + mods.length * 40);
           </div>
           <div class="glass panel">
             <p style="margin:0 0 0.5rem;">
-              <a href={gh.url} target="_blank" rel="noreferrer">{gh.fullName}</a>
+              <a href={`https://github.com/${gh.fullName}`} target="_blank" rel="noreferrer">{gh.fullName}</a>
             </p>
             {gh.description && (
               <p style="margin:0;color:var(--text-muted);">{publicCopy(gh.description)}</p>

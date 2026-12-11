@@ -32,6 +32,9 @@ contratos, módulos y fichas de producto.
 - `/` — página de servicio (flujo, servicios, impacto)
 - `/apps/` y `/apps/<id>/` — inventario y ficha por aplicación
 - `/modulos/` y `/modulos/<id>/` — módulos/sectores y quién los usa
+- `/void/` — variante de la home en modo limpio
+- `/datos/` — variante de la home en modo ingeniería
+- `/sustentabilidad/` — variante de la home en modo color
 
 ## Datos (contenido que muta solo)
 
@@ -86,7 +89,7 @@ npm run build
 npm run check
 ```
 
-Local típico: `http://127.0.0.1:4321/yggdra-web/` (el puerto puede variar).
+Local típico: `http://localhost:4321/` (`npm run dev` define `YGGDRA_DEV=1` y fuerza `base: "/"`; el puerto puede variar).
 
 ## TODO — clientes por confirmar
 

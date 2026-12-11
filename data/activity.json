@@ -39,7 +39,7 @@
     },
     {
       "date": "2026-10-16",
-      "summary": "Módulo backend multi-coach (el módulo correspondiente",
+      "summary": "Módulo backend multi-coach",
       "module": "forja"
     },
     {
@@ -54,17 +54,17 @@
     },
     {
       "date": "2026-10-14",
-      "summary": "Adherencia de entrenamiento por semana según reglas de Marce",
+      "summary": "Adherencia de entrenamiento por semana según reglas de [nombre]",
       "module": "coaching"
     },
     {
       "date": "2026-10-14",
-      "summary": "Modo light en PR a production si el tree ya pasó full",
+      "summary": "Modo light en PR a [infra] si el tree ya pasó full",
       "module": "infra"
     },
     {
       "date": "2026-10-14",
-      "summary": "Bandeja de mensajes del equipo (GET /messages/inbox)",
+      "summary": "Bandeja de mensajes del equipo ([ruta interna])",
       "module": "coaching"
     },
     {
@@ -79,22 +79,22 @@
     },
     {
       "date": "2026-10-13",
-      "summary": "GET panel/config read-only para alumno",
+      "summary": "[ruta interna] read-only para alumno",
       "module": "coaching"
     },
     {
       "date": "2026-10-13",
-      "summary": "Nunca escribir nginx host; compose con backup/rollback",
+      "summary": "Nunca escribir [infra] host; compose con backup/rollback",
       "module": "infra"
     },
     {
       "date": "2026-10-13",
-      "summary": "CD nginx auto-detect seguro y conf SSE literal",
+      "summary": "CD [infra] auto-detect seguro y conf SSE literal",
       "module": "coaching"
     },
     {
       "date": "2026-10-13",
-      "summary": "SSE async bajo Daphne + nginx reload en CD",
+      "summary": "SSE async bajo [infra] + [infra] reload en CD",
       "module": "coaching"
     },
     {

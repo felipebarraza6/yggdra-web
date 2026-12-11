@@ -191,6 +191,29 @@ const nav = [
       } else {
         document.querySelectorAll(".reveal").forEach((el) => el.classList.add("is-in"));
       }
+
+      // Header: oculto mientras el hero esté en pantalla; aparece deslizándose cuando el
+      // hero sale de la vista y vuelve a ocultarse al subir. Va fuera de la condición
+      // `reduce` para que funcione también con menos movimiento: con `reduce` solo se
+      // pierde la transición (la desactiva el CSS), no la lógica de visibilidad.
+      const header = document.querySelector<HTMLElement>(".site-header");
+      if (header) {
+        const hero = document.querySelector(".hero");
+        if (!hero) {
+          // Páginas sin hero (/apps/, /modulos/): el header se muestra siempre, sin animación de entrada
+          header.classList.add("is-visible");
+        } else {
+          const headerIo = new IntersectionObserver(
+            (entries) => {
+              for (const e of entries) {
+                header.classList.toggle("is-visible", !e.isIntersecting);
+              }
+            },
+            { threshold: 0 }
+          );
+          headerIo.observe(hero);
+        }
+      }
     </script>
   </body>
 </html>

@@ -15,7 +15,7 @@
       "commits": [
         {
           "date": "2026-11-23",
-          "summary": "Merge pull request #154 from felipebarraza6/feat/sercotec-uchanas"
+          "summary": "Merge pull request #154 from felipebarraza6/feat/[cliente]"
         },
         {
           "date": "2026-11-23",
@@ -23,7 +23,7 @@
         },
         {
           "date": "2026-11-23",
-          "summary": "Sello Sercotec en la sucursal Uchanas"
+          "summary": "Sello [cliente] en la sucursal [sucursal]"
         },
         {
           "date": "2026-11-18",
@@ -47,7 +47,7 @@
         },
         {
           "date": "2026-11-11",
-          "summary": "Sello Sercotec en todas las sucursales de Michillan"
+          "summary": "Sello [cliente] en todas las sucursales de [sucursal]"
         },
         {
           "date": "2026-11-11",
@@ -170,11 +170,11 @@
         },
         {
           "date": "2026-10-31",
-          "summary": "Merge pull request #51 from felipebarraza6/production"
+          "summary": "Merge pull request #51 from felipebarraza6/[infra]"
         },
         {
           "date": "2026-10-30",
-          "summary": "El preview de staging usa la API de staging"
+          "summary": "El preview de [infra] usa la API de [infra]"
         },
         {
           "date": "2026-10-30",
@@ -194,11 +194,11 @@
         },
         {
           "date": "2026-10-30",
-          "summary": "La rama staging publica el preview"
+          "summary": "La rama [infra] publica el preview"
         },
         {
           "date": "2026-10-30",
-          "summary": "Pages de staging en dev"
+          "summary": "Pages de [infra] en dev"
         },
         {
           "date": "2026-10-30",
@@ -297,7 +297,7 @@
         },
         {
           "date": "2026-10-30",
-          "summary": "El preview de staging usa la API de staging"
+          "summary": "El preview de [infra] usa la API de [infra]"
         },
         {
           "date": "2026-10-30",
@@ -309,11 +309,11 @@
         },
         {
           "date": "2026-10-30",
-          "summary": "La rama staging publica el preview"
+          "summary": "La rama [infra] publica el preview"
         },
         {
           "date": "2026-10-30",
-          "summary": "Pages por Actions en dev y production"
+          "summary": "Pages por Actions en dev y [infra]"
         },
         {
           "date": "2026-10-29",
@@ -329,7 +329,7 @@
         },
         {
           "date": "2026-10-16",
-          "summary": "Publish staging [skip ci]"
+          "summary": "Publish [infra] [skip ci]"
         },
         {
           "date": "2026-10-16",
@@ -345,7 +345,7 @@
         },
         {
           "date": "2026-10-16",
-          "summary": "Publish staging [skip ci]"
+          "summary": "Publish [infra] [skip ci]"
         },
         {
           "date": "2026-10-16",
@@ -357,7 +357,7 @@
         },
         {
           "date": "2026-10-16",
-          "summary": "Publish staging [skip ci]"
+          "summary": "Publish [infra] [skip ci]"
         },
         {
           "date": "2026-10-16",
@@ -369,7 +369,7 @@
         },
         {
           "date": "2026-10-16",
-          "summary": "Publish staging [skip ci]"
+          "summary": "Publish [infra] [skip ci]"
         },
         {
           "date": "2026-10-16",
@@ -393,7 +393,7 @@
         },
         {
           "date": "2026-10-30",
-          "summary": "El preview de staging usa la API de staging"
+          "summary": "El preview de [infra] usa la API de [infra]"
         }
       ]
     },
@@ -559,15 +559,15 @@
         },
         {
           "date": "2026-10-30",
-          "summary": "El preview de staging usa la API de staging"
+          "summary": "El preview de [infra] usa la API de [infra]"
         },
         {
           "date": "2026-10-30",
-          "summary": "La rama staging publica el preview"
+          "summary": "La rama [infra] publica el preview"
         },
         {
           "date": "2026-10-30",
-          "summary": "Pages de staging pasa a dev, y el lock de npm queda alineado"
+          "summary": "Pages de [infra] pasa a dev, y el lock de npm queda alineado"
         },
         {
           "date": "2026-10-30",
@@ -603,7 +603,7 @@
         },
         {
           "date": "2026-10-22",
-          "summary": "Resumen superadmin usa /ai-agents/summary/ con filtro Todas"
+          "summary": "Resumen superadmin usa [ruta interna] con filtro Todas"
         },
         {
           "date": "2026-10-22",
@@ -627,7 +627,7 @@
         },
         {
           "date": "2026-10-22",
-          "summary": "Separar staging (Pages) y producción (FTP)"
+          "summary": "Separar [infra] (Pages) y producción ([infra])"
         },
         {
           "date": "2026-10-22",
@@ -643,11 +643,11 @@
         },
         {
           "date": "2026-09-13",
-          "summary": "Muninn.yggdra.cl siempre muestra landing propio, no branded login"
+          "summary": "[host] siempre muestra landing propio, no branded login"
         },
         {
           "date": "2026-09-13",
-          "summary": "Usar FTP propio de Muninn (ftp.yggdra.cl) en CI"
+          "summary": "Usar [infra] propio de Muninn ([host]) en CI"
         },
         {
           "date": "2026-09-13",
@@ -690,15 +690,15 @@
         },
         {
           "date": "2026-10-30",
-          "summary": "El preview de staging usa la API de staging"
+          "summary": "El preview de [infra] usa la API de [infra]"
         },
         {
           "date": "2026-10-30",
-          "summary": "La rama staging publica el preview"
+          "summary": "La rama [infra] publica el preview"
         },
         {
           "date": "2026-10-30",
-          "summary": "Pages de staging y producción"
+          "summary": "Pages de [infra] y producción"
         },
         {
           "date": "2026-10-30",
@@ -781,11 +781,11 @@
         },
         {
           "date": "2026-10-30",
-          "summary": "El preview de staging usa la API de staging"
+          "summary": "El preview de [infra] usa la API de [infra]"
         },
         {
           "date": "2026-10-30",
-          "summary": "La rama staging publica el preview"
+          "summary": "La rama [infra] publica el preview"
         },
         {
           "date": "2026-10-30",
@@ -797,7 +797,7 @@
         },
         {
           "date": "2026-10-30",
-          "summary": "Pages de staging y producción"
+          "summary": "Pages de [infra] y producción"
         },
         {
           "date": "2026-10-30",
@@ -868,15 +868,15 @@
         },
         {
           "date": "2026-10-30",
-          "summary": "El preview de staging usa la API de staging"
+          "summary": "El preview de [infra] usa la API de [infra]"
         },
         {
           "date": "2026-10-30",
-          "summary": "La rama staging publica el preview"
+          "summary": "La rama [infra] publica el preview"
         },
         {
           "date": "2026-10-30",
-          "summary": "Pages de staging y producción, y lock de npm alineado"
+          "summary": "Pages de [infra] y producción, y lock de npm alineado"
         },
         {
           "date": "2026-10-30",

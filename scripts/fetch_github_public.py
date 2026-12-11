@@ -41,6 +41,59 @@ FORBIDDEN = re.compile(
     re.I,
 )
 
+# Whitelist de dominios públicos permitidos. Mantener en sincronía con
+# PUBLIC_APP_DOMAINS en scripts/build_public_data.py: frig.yggdra.cl es
+# público y válido; no se redacta.
+PUBLIC_HOSTS = frozenset(
+    {
+        "frig.yggdra.cl",
+        "cauce.smartapr.cl",
+        "90dias.habitofirme.app",
+    }
+)
+
+HOST_RE = re.compile(r"\b[a-z0-9-]+\.yggdra\.cl\b", re.I)
+
+# Redacción de las mismas categorías que detecta scripts/check_privacy.py.
+# Se sustituye por un marcador neutro; nunca se deja texto cortado a medias.
+REDACTIONS: list[tuple[re.Pattern[str], str]] = [
+    # Rutas de API con verbo HTTP (mayúsculas: notación HTTP).
+    (
+        re.compile(r"\b(?:GET|POST|PUT|PATCH|DELETE)\s+/?[A-Za-z0-9_][A-Za-z0-9_./-]*"),
+        "[ruta interna]",
+    ),
+    # Infraestructura y entornos internos.
+    (re.compile(r"\b(?:nginx|daphne|staging|production)\b", re.I), "[infra]"),
+    # FTP (el host yggdra.cl se resuelve antes, contra la whitelist).
+    (re.compile(r"\bftp\b", re.I), "[infra]"),
+    # Nombres propios ya detectados en fugas.
+    (re.compile(r"\bMarce\b"), "[nombre]"),
+    (re.compile(r"\b(?:Macanuo|Sercotec)\b", re.I), "[cliente]"),
+    (re.compile(r"\bManí\b"), "[cliente]"),
+    (re.compile(r"\b(?:Uchanas|Michillan)\b", re.I), "[sucursal]"),
+]
+
+# Resumen que quedó solo con marcadores tras la redacción: no se publica.
+MARKERS_ONLY_RE = re.compile(
+    r"^(?:\s|\[(?:ruta interna|infra|host|nombre|cliente|sucursal)\])*$"
+)
+
+
+def _redact_host(match: re.Match[str]) -> str:
+    """Redacta hosts de yggdra.cl salvo los dominios públicos permitidos."""
+    if match.group(0).lower() in PUBLIC_HOSTS:
+        return match.group(0)
+    return "[host]"
+
+
+class ApiError(RuntimeError):
+    """Error de API o de red que debe abortar la sincronización.
+
+    Se distingue de «el repo no existe / es privado» (que se omite): un
+    rate-limit (403), un token inválido (401), un 5xx o un fallo de red no
+    deben convertirse en un archivo vacío publicado.
+    """
+
 
 def api_get(url: str, token: str | None) -> object | None:
     headers = {
@@ -55,9 +108,19 @@ def api_get(url: str, token: str | None) -> object | None:
         with urllib.request.urlopen(req, timeout=45) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        if exc.code in (404, 403, 401):
+        if exc.code == 404:
+            # Repo ausente o privado: GitHub responde 404. Se omite, no es
+            # un error de la API.
             return None
-        raise
+        if exc.code in (401, 403):
+            raise ApiError(
+                f"GitHub API {exc.code} en {url} (rate limit o token inválido)"
+            ) from exc
+        raise ApiError(f"GitHub API {exc.code} en {url}") from exc
+    except json.JSONDecodeError as exc:
+        raise ApiError(f"Respuesta inválida de GitHub en {url}: {exc}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise ApiError(f"Error de red consultando {url}: {exc}") from exc
 
 
 def clean_text(value: str | None) -> str | None:
@@ -67,8 +130,15 @@ def clean_text(value: str | None) -> str | None:
     if not text or FORBIDDEN.search(text):
         return None
     text = re.sub(r"https?://\S+", "", text)
+    # Hosts primero: "ftp.yggdra.cl" debe resolverse contra la whitelist.
+    text = HOST_RE.sub(_redact_host, text)
+    for pattern, marker in REDACTIONS:
+        text = pattern.sub(marker, text)
     text = re.sub(r"\s{2,}", " ", text).strip()
-    return text or None
+    # No publicar resúmenes vacíos ni que quedaron solo con marcadores.
+    if not text or MARKERS_ONLY_RE.match(text):
+        return None
+    return text
 
 
 def inventory_repos() -> list[str]:
@@ -109,6 +179,10 @@ def inventory_repos() -> list[str]:
 def recent_commits(full_name: str, token: str | None, limit: int = 30) -> list[dict]:
     """Hasta `limit` commits públicos, paginando de a 30."""
     out: list[dict] = []
+    # La paginación de GitHub no garantiza un orden estable entre páginas,
+    # así que se deduplica por sha (o por date+summary si falta el sha) para
+    # no publicar el mismo commit dos veces.
+    seen: set[str] = set()
     page = 1
     while len(out) < limit and page <= 3:
         per = min(30, limit - len(out))
@@ -136,6 +210,13 @@ def recent_commits(full_name: str, token: str | None, limit: int = 30) -> list[d
             date = ((commit.get("author") or {}).get("date") or "")[:10]
             if not date:
                 continue
+            # No publicar resúmenes que quedaron vacíos tras la limpieza.
+            if not summary:
+                continue
+            key = (item.get("sha") or "") or f"{date}\x00{summary}"
+            if key in seen:
+                continue
+            seen.add(key)
             out.append({"date": date, "summary": summary})
             if len(out) >= limit:
                 break
@@ -180,6 +261,11 @@ def main() -> int:
     for full in targets:
         try:
             entry = fetch_public_repo(full, token)
+        except ApiError as exc:
+            # Error de API o de red (401/403/5xx/fallo de red): abortar con
+            # error SIN escribir el archivo. No es «el repo no existe».
+            print(f"ERROR: la API falló; no se escribe el archivo. {exc}", file=sys.stderr)
+            return 2
         except Exception as exc:  # noqa: BLE001
             print(f"Aviso: no se pudo leer {full}: {exc}", file=sys.stderr)
             skipped_private_or_missing += 1
@@ -188,6 +274,14 @@ def main() -> int:
             skipped_private_or_missing += 1
             continue
         selected.append(entry)
+
+    if not selected:
+        # Nunca publicar una lista vacía: sería la pérdida total del archivo.
+        print(
+            "ERROR: no se obtuvo ningún repo público; no se escribe el archivo.",
+            file=sys.stderr,
+        )
+        return 3
 
     payload = {
         "version": 1,
@@ -200,8 +294,26 @@ def main() -> int:
         "repos": selected,
     }
 
-    DATA.mkdir(parents=True, exist_ok=True)
     out = DATA / "github.public.json"
+    # Regla de seguridad: si el archivo ya publicado contiene repos y el
+    # payload nuevo trae MENOS, no se sobrescribe. Evita publicar la pérdida
+    # total o parcial de data/github.public.json por rate-limit o fallos
+    # parciales de la API. Se aborta con error explicativo.
+    if out.exists():
+        try:
+            previous = json.loads(out.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            previous = None
+        prev_repos = previous.get("repos") if isinstance(previous, dict) else None
+        if isinstance(prev_repos, list) and prev_repos and len(prev_repos) > len(selected):
+            print(
+                f"ERROR: {out.name} ya publica {len(prev_repos)} repos y la "
+                f"sincronización obtuvo {len(selected)}; no se sobrescribe.",
+                file=sys.stderr,
+            )
+            return 4
+
+    DATA.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(
         f"Wrote {out} ({len(selected)} públicos; "
