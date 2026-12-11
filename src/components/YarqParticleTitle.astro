@@ -109,6 +109,22 @@
           [51, 65, 85, 0.2],
           [2, 132, 199, 0.34],
         ];
+        // Gradiente de casco compartido: Y, A, R y la Q leen el mismo material con las mismas paradas
+        function hullGradient(c: CanvasRenderingContext2D, top: number, bottom: number, mix: number) {
+          const g = c.createLinearGradient(0, top, 0, bottom);
+          [0, 0.34, 0.58, 0.86, 1].forEach((pos, si) => {
+            g.addColorStop(pos, mixRGB(HULL_LIGHT[si], HULL_INK[si], mix));
+          });
+          return g;
+        }
+        // Filete de contorno compartido: mismo acabado (y mismo grosor) en A, R y Q
+        function rimGradient(c: CanvasRenderingContext2D, top: number, bottom: number, mix: number) {
+          const g = c.createLinearGradient(0, top, 0, bottom);
+          g.addColorStop(0, mixRGB(RIM_LIGHT[0], RIM_INK[0], mix));
+          g.addColorStop(0.55, mixRGB(RIM_LIGHT[1], RIM_INK[1], mix));
+          g.addColorStop(1, mixRGB(RIM_LIGHT[2], RIM_INK[2], mix));
+          return g;
+        }
         const hullCanvas = document.createElement("canvas");
         const hctx = hullCanvas.getContext("2d");
         const qCanvas = document.createElement("canvas");
@@ -137,10 +153,89 @@
           c.rotate(-Math.PI * 0.75);
           c.scale(s, s);
         }
+        // Métricas del wordmark medidas en runtime con la fuente real:
+        // avance de A y R, altura de mayúscula, centro óptico y radio de la Q,
+        // para que A, R y Q compartan el mismo porte y la Q quede alineada.
+        type WordmarkMetrics = { capH: number; capOff: number; qR: number; xs: number[] };
+        let wmCache: WordmarkMetrics | null = null;
+        let wmFs = 0;
+        let wmCanvas: HTMLCanvasElement | null = null;
+        function wordmarkMetrics(fs: number): WordmarkMetrics | null {
+          if (wmCache && Math.abs(wmFs - fs) < 0.01) return wmCache;
+          try {
+            if (!wmCanvas) wmCanvas = document.createElement("canvas");
+            const mc = wmCanvas.getContext("2d", { willReadFrequently: true });
+            if (!mc) return wmCache;
+            const size = Math.ceil(fs * 2);
+            if (wmCanvas.width !== size) {
+              wmCanvas.width = size;
+              wmCanvas.height = size;
+            }
+            mc.setTransform(1, 0, 0, 1, 0, 0);
+            mc.clearRect(0, 0, size, size);
+            mc.font = `700 ${fs}px "Space Grotesk", "Manrope", sans-serif`;
+            mc.textAlign = "center";
+            mc.textBaseline = "middle";
+            const adv = ["A", "R"].map((ch) => mc.measureText(ch).width);
+            // Centro óptico y altura real de mayúscula: medidos por píxeles para
+            // que el resultado sea idéntico en cualquier navegador.
+            const anchor = Math.round(fs * 1.1);
+            mc.fillStyle = "#000";
+            mc.fillText("A", size / 2, anchor);
+            const img = mc.getImageData(0, 0, size, size).data;
+            let top = -1;
+            let bot = -1;
+            for (let y = 0; y < size; y++) {
+              let hit = false;
+              for (let x = 0; x < size; x++) {
+                if (img[(y * size + x) * 4 + 3] > 100) {
+                  hit = true;
+                  break;
+                }
+              }
+              if (hit) {
+                if (top < 0) top = y;
+                bot = y;
+              }
+            }
+            mc.clearRect(0, 0, size, size);
+            if (top < 0) return wmCache;
+            const capH = bot - top + 1;
+            const capOff = (top + bot) / 2 - anchor;
+            // La Q circunscribe la mayúscula con un leve sobrelenguaje óptico:
+            // un círculo del mismo diámetro se lee más pequeño que una A o una R.
+            const qR = capH * 0.51;
+            const gap = fs * 0.055;
+            const cA = Math.cos((32 * Math.PI) / 180);
+            // Ancho visual de la Q: aro + cola + filete, para dejar un hueco uniforme con la R
+            const qW = qR * (1 + cA) + fs * 0.2 * cA + fs * 0.06;
+            const parts = [adv[0], adv[1], qW];
+            const total = parts.reduce((s, v) => s + v, 0) + gap * (parts.length - 1);
+            const xs: number[] = [0]; // índice 0 reservado (reposo de la nave)
+            let cursor = -total / 2;
+            for (let i = 0; i < parts.length; i++) {
+              // En la Q, xs marca el centro del aro (la cola sobresale a la derecha)
+              xs.push(i === 2 ? cursor + qR : cursor + parts[i] / 2);
+              cursor += parts[i] + gap;
+            }
+            wmCache = { capH, capOff, qR, xs };
+            wmFs = fs;
+            return wmCache;
+          } catch {
+            return wmCache;
+          }
+        }
+        // Desplazamiento vertical del centro óptico de una mayúscula respecto al anchor
+        function capOffset(fs: number) {
+          return wordmarkMetrics(fs)?.capOff ?? 0;
+        }
         function letterX(idx: number) {
-          // A y R como bloque junto; la Q, un poco más a la derecha, como marca.
+          // idx 0: centro del lienzo, reposo de la nave. idx 1-3: A, R y Q según
+          // las métricas medidas con la fuente real.
           const fs = arqFontSize();
           if (idx === 0) return w * 0.5;
+          const wm = wordmarkMetrics(fs);
+          if (wm && idx >= 1 && idx <= 3) return w * 0.5 + wm.xs[idx];
           if (idx === 1) return w * 0.5 - fs * 0.82;
           if (idx === 2) return w * 0.5 - fs * 0.2;
           return w * 0.5 + fs * 0.42;
@@ -148,7 +243,9 @@
         // Q de logotipo: anillo con corte (eco del ∅) y cola geométrica en 45°.
         function pathLogoQ(c: CanvasRenderingContext2D, fs: number) {
           // Q completa y legible: anillo cerrado + cola geométrica que cruza el aro (eco del ∅, no una lupa).
-          const r = fs * 0.335;
+          // El anillo mide lo mismo que la altura de mayúscula de A y R (mismo porte).
+          const wmQ = wordmarkMetrics(fs);
+          const r = wmQ ? wmQ.qR : fs * 0.335;
           const inner = r * 0.5;
           c.moveTo(r, 0);
           c.arc(0, 0, r, 0, Math.PI * 2, false);
@@ -165,10 +262,12 @@
           const y0 = sA * (inner * 0.35);
           const x1 = cA * (r + fs * 0.2);
           const y1 = sA * (r + fs * 0.2);
-          c.moveTo(x0 + nX * hw, y0 + nY * hw);
-          c.lineTo(x1 + nX * hw + cA * fs * 0.01, y1 + nY * hw + sA * fs * 0.01);
+          // Cola en sentido horario (igual que el aro exterior): con relleno
+          // nonzero el cruce con el aro suma paridad y no queda un hueco.
+          c.moveTo(x0 - nX * hw, y0 - nY * hw);
           c.lineTo(x1 - nX * hw - cA * fs * 0.07, y1 - nY * hw - sA * fs * 0.07);
-          c.lineTo(x0 - nX * hw, y0 - nY * hw);
+          c.lineTo(x1 + nX * hw + cA * fs * 0.01, y1 + nY * hw + sA * fs * 0.01);
+          c.lineTo(x0 + nX * hw, y0 + nY * hw);
           c.closePath();
         }
         function fillLogoQ(c: CanvasRenderingContext2D, x: number, y: number, fs: number, fill: string | CanvasGradient | CanvasPattern) {
@@ -177,7 +276,7 @@
           c.beginPath();
           pathLogoQ(c, fs);
           c.fillStyle = fill;
-          c.fill("evenodd");
+          c.fill();
           c.restore();
         }
         // Marcas de esquina, iguales en A, R y Q: finas, alineadas, sin barras laterales
@@ -497,8 +596,15 @@
               c.fill();
             } else {
               c.scale(pose.s, pose.s);
-              c.font = `700 ${aFs}px "Space Grotesk", "Manrope", sans-serif`;
-              c.fillText(ch, 0, 0);
+              if (idx === 3) {
+                // La Q geométrica, con el mismo porte y centrada en su centro óptico
+                c.translate(0, capOffset(aFs));
+                pathLogoQ(c, aFs);
+                c.fill();
+              } else {
+                c.font = `700 ${aFs}px "Space Grotesk", "Manrope", sans-serif`;
+                c.fillText(ch, 0, 0);
+              }
             }
             c.restore();
           });
@@ -1311,6 +1417,8 @@
         let latHover = 0;
         document.fonts?.ready?.then(() => {
           latKey = "";
+          wmCache = null; // métricas recalculadas con la fuente ya cargada
+          wmFs = 0;
         });
         function buildLattice(aFs: number, aY: number) {
           const key = `${w}x${h}:arq114`;
@@ -1419,10 +1527,12 @@
           const hitHalfY = aFs * 0.5;
           let overAny = false;
           for (let li = 1; li <= 3; li++) {
+            // La Q se centra en su centro óptico; A y R en el anchor
+            const yc = li === 3 ? aY + capOffset(aFs) : aY;
             const over =
               pointer.active &&
               Math.abs(pointer.x - letterX(li)) < hitHalfX &&
-              Math.abs(pointer.y - aY) < hitHalfY;
+              Math.abs(pointer.y - yc) < hitHalfY;
             if (over) overAny = true;
             letterHov[li] += ((over ? 1 : 0) - letterHov[li]) * 0.16;
           }
@@ -1437,16 +1547,25 @@
             const lx = letterX(li);
             const hv = letterHov[li];
             const sc = 1 + hv * 0.08;
+            // La Q vive en su centro óptico; A y R se dibujan en el anchor (como fillText)
+            const gY = li === 3 ? aY + capOffset(aFs) : aY;
             c.save();
-            c.translate(lx, aY);
+            c.translate(lx, gY);
             c.scale(sc, sc);
-            c.translate(-lx, -aY);
+            c.translate(-lx, -gY);
             c.globalAlpha = Math.min(1, letterEase(li) * 1.05);
-            const bodyG = c.createLinearGradient(0, aY - aFs * 0.5, 0, aY + aFs * 0.5);
-            bodyG.addColorStop(0, "rgb(58, 68, 82)");
-            bodyG.addColorStop(1, "rgb(30, 38, 50)");
+            // Tema oscuro: el lockup pasa a tonos claros para que ARQ brille sobre el vacío nocturno
+            const dark = document.documentElement.getAttribute("data-theme") === "dark";
+            const bodyG = c.createLinearGradient(0, gY - aFs * 0.5, 0, gY + aFs * 0.5);
+            if (dark) {
+              bodyG.addColorStop(0, "rgb(233, 240, 250)");
+              bodyG.addColorStop(1, "rgb(168, 184, 206)");
+            } else {
+              bodyG.addColorStop(0, "rgb(58, 68, 82)");
+              bodyG.addColorStop(1, "rgb(30, 38, 50)");
+            }
             if (li === 3) {
-              fillLogoQ(c, lx, aY, aFs, bodyG);
+              fillLogoQ(c, lx, gY, aFs, bodyG);
             } else {
               c.fillStyle = bodyG;
               c.fillText(ch, lx, aY);
@@ -1454,28 +1573,32 @@
             if (hv > 0.02) {
               // Barrido de datos recortado a la glifa (visible, la forma no cambia)
               const scanU = ((tNow * 0.85 + li * 0.33) % 1.25) - 0.1;
-              const sy0 = aY - aFs * 0.54 + scanU * aFs * 1.12;
+              const sy0 = gY - aFs * 0.54 + scanU * aFs * 1.12;
               const band = aFs * 0.22;
               const sg = c.createLinearGradient(0, sy0 - band, 0, sy0 + band);
-              sg.addColorStop(0, "rgba(226, 232, 240, 0)");
-              sg.addColorStop(0.45, `rgba(244, 248, 252, ${(0.72 * hv).toFixed(3)})`);
-              sg.addColorStop(0.5, `rgba(255, 255, 255, ${(0.88 * hv).toFixed(3)})`);
-              sg.addColorStop(0.55, `rgba(244, 248, 252, ${(0.72 * hv).toFixed(3)})`);
-              sg.addColorStop(1, "rgba(226, 232, 240, 0)");
+              if (dark) {
+                // Sobre letras claras el barrido es un destello cian (acento del sitio)
+                sg.addColorStop(0, "rgba(56, 189, 248, 0)");
+                sg.addColorStop(0.45, `rgba(125, 211, 252, ${(0.75 * hv).toFixed(3)})`);
+                sg.addColorStop(0.5, `rgba(224, 246, 255, ${(0.95 * hv).toFixed(3)})`);
+                sg.addColorStop(0.55, `rgba(125, 211, 252, ${(0.75 * hv).toFixed(3)})`);
+                sg.addColorStop(1, "rgba(56, 189, 248, 0)");
+              } else {
+                sg.addColorStop(0, "rgba(226, 232, 240, 0)");
+                sg.addColorStop(0.45, `rgba(244, 248, 252, ${(0.72 * hv).toFixed(3)})`);
+                sg.addColorStop(0.5, `rgba(255, 255, 255, ${(0.88 * hv).toFixed(3)})`);
+                sg.addColorStop(0.55, `rgba(244, 248, 252, ${(0.72 * hv).toFixed(3)})`);
+                sg.addColorStop(1, "rgba(226, 232, 240, 0)");
+              }
               c.save();
               if (li === 3) {
-                c.translate(lx, aY);
+                // Misma lectura que A y R: solo la banda de brillo, recortada a la forma propia de la Q
+                c.translate(lx, gY);
                 c.beginPath();
                 pathLogoQ(c, aFs);
-                c.clip("evenodd");
+                c.clip();
                 c.fillStyle = sg;
-                c.fillRect(-aFs * 0.55, sy0 - aY - band, aFs * 1.2, band * 2);
-                c.strokeStyle = `rgba(255, 255, 255, ${(0.85 * hv).toFixed(3)})`;
-                c.lineWidth = Math.max(1.2, aFs * 0.035);
-                c.beginPath();
-                c.moveTo(-aFs * 0.5, sy0 - aY);
-                c.lineTo(aFs * 0.5, sy0 - aY);
-                c.stroke();
+                c.fillRect(-aFs * 0.55, sy0 - gY - band, aFs * 1.2, band * 2);
               } else {
                 c.fillStyle = sg;
                 c.fillText(ch, lx, aY);
@@ -1732,9 +1855,11 @@
           const dtK = lastTickMs ? Math.min(2.6, Math.max(0.55, (tickMs - lastTickMs) / 16.667)) : 1;
           lastTickMs = tickMs;
           t += 0.018 * dtK;
-          // Entrada orgánica: la rampa arranca lenta y se asienta sin tajos (curva suave)
+          // Entrada orgánica: una sola curva de velocidad continua (suave al arrancar,
+          // rápida al medio y que aterriza sin los tres escalones de antes)
           {
-            const introSpeed = intro < 0.55 ? 0.011 : intro < 0.85 ? 0.0165 : 0.0085;
+            const bell = Math.sin(Math.PI * intro);
+            const introSpeed = 0.005 + 0.015 * bell * bell;
             intro = Math.min(1, intro + introSpeed * dtK);
           }
           solidMix += ((isSolid ? 1 : 0) - solidMix) * (1 - Math.pow(1 - 0.085, dtK));
@@ -2032,7 +2157,7 @@
           lensMix += (effLensTarget - lensMix) * 0.12;
           const levY = Math.sin(t * 1.1) * 0.65 * solidMix;
           const qCx = letterX(3);
-          const qCy = h * 0.44 + arqOffsetY() + levY;
+          const qCy = h * 0.44 + arqOffsetY() + levY + capOffset(arqFontSize());
           const overQ =
             pointer.active &&
             Math.hypot(pointer.x - qCx, pointer.y - qCy) < arqFontSize() * 0.62;
@@ -2061,20 +2186,24 @@
               ctx.save();
               ctx.globalAlpha = pv;
 
-              // La nave en Vacío es la misma nave blanca sólida de Interfaz (malla 3D), sin casco de partículas
               const yPose0 = glyphPose(0, ly);
               if (dockGoal === 0) {
-                // En Vacío queda derecha, sin girar sobre sí misma
+                // En reposo la nave queda derecha, sin girar sobre sí misma
                 const restSpin = 0;
                 shipSpin += (restSpin - shipSpin) * 0.16;
               }
-              drawShipCue(shipC, yPose0.x, yPose0.y, yPose0.s, yFs, 1, t);
+              // En Vacío no se dibuja nave: el lockup es solo ARQ (en color/datos la nave sigue).
+              // El modo real sale de las clases del hero: el `mode` interno arranca en "clean" en todas las rutas.
+              const heroIsVoid = heroEl?.classList.contains("is-clean-mode") ?? true;
+              if (!heroIsVoid) {
+                drawShipCue(shipC, yPose0.x, yPose0.y, yPose0.s, yFs, 1, t);
+              }
 
               // A R Q sólidas, sin marcas de esquina; la Q es marca
               drawLattice(ctx, aFs, aY, t);
 
-              // La nave 3D de Vacío (solidMix≈0): sección 4 no corre en este modo
-              if (solidMix <= 0.04) {
+              // La nave 3D (solidMix≈0): solo fuera de Vacío
+              if (solidMix <= 0.04 && !heroIsVoid) {
                 shipC.save();
                 shipC.globalAlpha = Math.min(1, Math.pow(intro, 1.6) * 1.05);
                 drawShip3D(shipC, yPose0.x, yPose0.y, yPose0.s, yFs, false, 0, 1, t, shipSpin + fxSpin, shipBoost, true, fxK, fxO, false, 0, false);
@@ -2124,24 +2253,23 @@
 
               hctx.globalCompositeOperation = "source-in";
 
-              const hullGrad = hctx.createLinearGradient(0, gTop, 0, gBot);
-              const hullStops = [0, 0.34, 0.58, 0.86, 1];
-              hullStops.forEach((pos, si) => {
-                const L = HULL_LIGHT[si];
-                const I = HULL_INK[si];
-                hullGrad.addColorStop(pos, mixRGB(L, I, lensMix));
-              });
+              const hullGrad = hullGradient(hctx, gTop, gBot, lensMix);
               hctx.fillStyle = hullGrad;
               hctx.fillRect(0, 0, w, h);
 
-              // Reflejo laminar diagonal muy lento y sobrio (acabado aluminio / cerámica mate)
+              // Reflejo laminar diagonal muy lento y sobrio (acabado aluminio / cerámica mate):
+              // ciclo largo con fase de reposo en los extremos, velocidad suave (sin tajos)
+              // y brillo que sube y baja en vez de mantenerse constante
               hctx.globalCompositeOperation = "source-atop";
               const sheenA = 0.55 * (1 - lensMix * 0.65);
               if (sheenA > 0.04) {
-                const scanX = ((t * 28) % (w + 320)) - 160;
+                const cycle = (t * 0.02) % 1;
+                const eased = cycle * cycle * (3 - 2 * cycle);
+                const pulse = Math.sin(Math.PI * cycle);
+                const scanX = eased * (w + 320) - 160;
                 const sheen = hctx.createLinearGradient(scanX - 70, gTop, scanX + 70, gBot);
                 sheen.addColorStop(0, "rgba(255, 255, 255, 0)");
-                sheen.addColorStop(0.5, `rgba(255, 255, 255, ${(0.28 * sheenA).toFixed(3)})`);
+                sheen.addColorStop(0.5, `rgba(255, 255, 255, ${(0.28 * sheenA * pulse).toFixed(3)})`);
                 sheen.addColorStop(1, "rgba(255, 255, 255, 0)");
                 hctx.fillStyle = sheen;
                 hctx.fillRect(0, 0, w, h);
@@ -2157,10 +2285,7 @@
               ctx.drawImage(hullCanvas, 0, 0, w, h);
 
               // Filete ultra-fino de precisión en el contorno
-              const rimGrad = ctx.createLinearGradient(0, gTop, 0, gBot);
-              rimGrad.addColorStop(0, mixRGB(RIM_LIGHT[0], RIM_INK[0], lensMix));
-              rimGrad.addColorStop(0.55, mixRGB(RIM_LIGHT[1], RIM_INK[1], lensMix));
-              rimGrad.addColorStop(1, mixRGB(RIM_LIGHT[2], RIM_INK[2], lensMix));
+              const rimGrad = rimGradient(ctx, gTop, gBot, lensMix);
               strokeYarqGlyphs(ctx, ly, rimGrad, false, false);
 
               const yPose = glyphPose(0, ly);
@@ -2178,7 +2303,7 @@
               ctx.restore();
             }
 
-            // 3. La Q arquitectónica de precisión: misma familia que YAR, con trama diagonal ultra-fina y acento limpio
+            // 3. La Q arquitectónica de precisión: mismo casco y mismo filete que A y R (misma familia tipográfica)
             const qPose = glyphPose(3, ly);
             if (qctx && qPose.a > 0.02) {
               const qw = Math.floor(w * dpr);
@@ -2191,9 +2316,6 @@
               qctx.setTransform(dpr, 0, 0, dpr, 0, 0);
               qctx.globalCompositeOperation = "source-over";
               qctx.clearRect(0, 0, w, h);
-              qctx.textAlign = "center";
-              qctx.textBaseline = "middle";
-              qctx.font = `700 ${aFs}px "Space Grotesk", "Manrope", sans-serif`;
               qctx.fillStyle = "#ffffff";
               qctx.save();
               qctx.translate(qCx, aY);
@@ -2202,69 +2324,33 @@
               qctx.fill();
               qctx.restore();
 
-              // Gradiente sobrio: hielo/acero luminoso sobre oscuro, o cobalto-obsidiana en modo Q Data
+              // Se pinta la glifa en blanco y el gradiente del casco entra con source-in:
+              // mismo relleno que A y R, recortado exactamente a la forma de la Q
               qctx.globalCompositeOperation = "source-in";
-              const qBaseGrad = qctx.createLinearGradient(0, aY - aFs * 0.45, 0, aY + aFs * 0.45);
-              if (mode === "engineer" || !onDark) {
-                qBaseGrad.addColorStop(0, "#0c4a6e");
-                qBaseGrad.addColorStop(0.55, "#0284c7");
-                qBaseGrad.addColorStop(1, "#0369a1");
-              } else {
-                qBaseGrad.addColorStop(0, "#e0f2fe");
-                qBaseGrad.addColorStop(0.52, "#7dd3fc");
-                qBaseGrad.addColorStop(1, "#38bdf8");
-              }
-              qctx.fillStyle = qBaseGrad;
+              qctx.fillStyle = hullGradient(qctx, gTop, gBot, lensMix);
               qctx.fillRect(0, 0, w, h);
-
-              // Micro-trama diagonal de ingeniería (hairlines sutiles en vez de LEDs pixelados)
-              qctx.globalCompositeOperation = "source-atop";
-              qctx.strokeStyle =
-                mode === "engineer" || !onDark
-                  ? `rgba(224, 242, 254, ${(0.18 + qHover * 0.14).toFixed(3)})`
-                  : `rgba(15, 23, 42, ${(0.14 + qHover * 0.1).toFixed(3)})`;
-              qctx.lineWidth = 0.75;
-              const hatchStep = 5.5;
-              const hatchShift = (t * 8) % hatchStep;
-              qctx.beginPath();
-              for (let x = qCx - aFs; x <= qCx + aFs; x += hatchStep) {
-                qctx.moveTo(x + hatchShift, aY - aFs * 0.55);
-                qctx.lineTo(x + hatchShift - aFs * 0.45, aY + aFs * 0.55);
-              }
-              qctx.stroke();
               qctx.restore();
 
               ctx.save();
               ctx.globalAlpha = sm * qPose.a;
               // La Q se encoge y se desliza hacia la Y al acoplarse
-              ctx.translate(qPose.x, qPose.y);
+              ctx.translate(qPose.x, qPose.y + capOffset(aFs));
               ctx.scale(qPose.s, qPose.s);
               ctx.translate(-qCx, -aY);
-              if (!isMobile) {
-                ctx.shadowColor =
-                  mode === "engineer" || !onDark
-                    ? `rgba(2, 132, 199, ${(0.22 + qHover * 0.16).toFixed(3)})`
-                    : `rgba(56, 189, 248, ${(0.28 + qHover * 0.18).toFixed(3)})`;
-                ctx.shadowBlur = (8 + qHover * 5) * sm;
-              }
               ctx.drawImage(qCanvas, 0, 0, w, h);
-              ctx.shadowBlur = 0;
+              ctx.restore();
 
-              // Contorno ultra-fino de precisión
-              ctx.textAlign = "center";
-              ctx.textBaseline = "middle";
-              ctx.font = `700 ${aFs}px "Space Grotesk", "Manrope", sans-serif`;
-              ctx.strokeStyle =
-                mode === "engineer" || !onDark
-                  ? `rgba(2, 132, 199, ${(0.45 + qHover * 0.35).toFixed(3)})`
-                  : `rgba(224, 242, 254, ${(0.55 + qHover * 0.35).toFixed(3)})`;
-              ctx.lineWidth = 0.75 + qHover * 0.3;
+              // Filete ultra-fino: mismo rimGrad y mismo grosor (0.65 px en pantalla) que A y R,
+              // con la glifa centrada en el origen local, igual que en strokeYarqGlyphs
               ctx.save();
-              ctx.translate(qCx, aY);
+              ctx.globalAlpha = sm * qPose.a;
+              ctx.translate(qPose.x, qPose.y + capOffset(aFs));
+              ctx.scale(qPose.s, qPose.s);
+              ctx.strokeStyle = rimGradient(ctx, gTop, gBot, lensMix);
+              ctx.lineWidth = 0.65 / qPose.s;
               ctx.beginPath();
               pathLogoQ(ctx, aFs);
               ctx.stroke();
-              ctx.restore();
               ctx.restore();
             }
 
