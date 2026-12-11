@@ -4,6 +4,7 @@ import { MODE_META, MODE_SLUG, type HeroModeId } from "../lib/modes";
 import DataSea3D from "../components/DataSea3D.astro";
 import YarqParticleTitle from "../components/YarqParticleTitle.astro";
 import HeroSigil from "../components/HeroSigil.astro";
+import ArchitectureStrip from "../components/ArchitectureStrip.astro";
 import AbyssArchitecture from "../components/AbyssArchitecture.astro";
 import { counts } from "../lib/data";
 import {
@@ -88,6 +89,7 @@ function isExternal(piece: (typeof showcase)[number]) {
                 <p class="lede hero-intro-fade">{brand.lede}</p>
               </>
             )}
+            <ArchitectureStrip />
             <div class="hero-mark-lockup">
               <YarqParticleTitle initialMode={mode} />
             </div>
