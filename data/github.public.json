@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-16T17:06:20Z",
+  "updatedAt": "2026-12-17T12:54:15Z",
   "generatedNote": "Actividad pública solo de repos del inventario Yggdra. Repos privados no se listan aquí.",
   "scope": "inventory-only",
   "repos": [
@@ -975,8 +975,12 @@
       "language": "Astro",
       "createdAt": "2026-10-17T21:44:38Z",
       "updatedAt": "2026-11-23T16:29:09Z",
-      "pushedAt": "2026-12-16T02:14:29Z",
+      "pushedAt": "2026-12-16T17:06:22Z",
       "commits": [
+        {
+          "date": "2026-12-16",
+          "summary": "Data: sync actividad pública del inventario Yggdra"
+        },
         {
           "date": "2026-12-16",
           "summary": "Data: sync actividad pública del inventario Yggdra"
@@ -1091,10 +1095,6 @@
         },
         {
           "date": "2026-11-14",
-          "summary": "Data: sync actividad pública del inventario Yggdra"
-        },
-        {
-          "date": "2026-11-13",
           "summary": "Data: sync actividad pública del inventario Yggdra"
         }
       ]
