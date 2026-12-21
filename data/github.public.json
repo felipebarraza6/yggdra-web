@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-20T06:23:01Z",
+  "updatedAt": "2026-12-21T06:31:27Z",
   "generatedNote": "Actividad pública solo de repos del inventario Yggdra. Repos privados no se listan aquí.",
   "scope": "inventory-only",
   "repos": [
@@ -975,8 +975,12 @@
       "language": "Astro",
       "createdAt": "2026-10-17T21:44:38Z",
       "updatedAt": "2026-11-23T16:29:09Z",
-      "pushedAt": "2026-12-19T06:21:19Z",
+      "pushedAt": "2026-12-20T06:23:02Z",
       "commits": [
+        {
+          "date": "2026-12-20",
+          "summary": "Data: sync actividad pública del inventario Yggdra"
+        },
         {
           "date": "2026-12-19",
           "summary": "Data: sync actividad pública del inventario Yggdra"
@@ -1092,10 +1096,6 @@
         {
           "date": "2026-11-18",
           "summary": "Branding YARQ space dark — equipo de agentes, Store y Casos"
-        },
-        {
-          "date": "2026-11-17",
-          "summary": "Data: sync actividad pública del inventario Yggdra"
         }
       ]
     }
