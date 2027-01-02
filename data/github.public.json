@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2027-01-01T06:25:57Z",
+  "updatedAt": "2027-01-02T06:22:07Z",
   "generatedNote": "Actividad pública solo de repos del inventario Yggdra. Repos privados no se listan aquí.",
   "scope": "inventory-only",
   "repos": [
@@ -975,8 +975,12 @@
       "language": "Astro",
       "createdAt": "2026-10-17T21:44:38Z",
       "updatedAt": "2026-11-23T16:29:09Z",
-      "pushedAt": "2026-12-31T06:25:29Z",
+      "pushedAt": "2027-01-01T06:25:59Z",
       "commits": [
+        {
+          "date": "2027-01-01",
+          "summary": "Data: sync actividad pública del inventario Yggdra"
+        },
         {
           "date": "2026-12-31",
           "summary": "Data: sync actividad pública del inventario Yggdra"
@@ -1092,10 +1096,6 @@
         {
           "date": "2026-12-03",
           "summary": "Hero YARQ con modos Vacío/Interfaz, copy nuevo y rendimiento"
-        },
-        {
-          "date": "2026-11-27",
-          "summary": "Reescribe el sitio como laboratorio YARQ con hero dual"
         }
       ]
     }
